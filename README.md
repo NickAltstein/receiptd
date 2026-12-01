@@ -14,7 +14,7 @@
 
 **A fail-closed gate for hooked AI agent tool calls, with Ed25519-signed receipts and offline hash-chain checking.**
 
-Read, Glob, and Grep are gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. `WebFetch` and other non-matching tools remain outside the installed hook matcher.
+PyPI 1.2.0 matcher is `Bash|Write|Edit|MultiEdit|mcp__.*`. Current `main` matcher also includes `Read`, `Glob`, and `Grep` after a fresh `receiptd init --claude-code` (existing installs must re-run `init` to get that matcher). `WebFetch` and other non-matching tools stay outside receiptd's hooks. Hooked is not the same as denied: the installed default policy (`receiptd/hooks/default_pretooluse.policy.json`, POL-01 through POL-08) has no `read_path` or `search_path` rule, so `Glob` and `Grep` are not denied by that policy; sensitive `Read`, `Glob`, and `Grep` denials (including home-scoped `Grep`) live in `receiptd/hooks/v1_6.policy.json`, which is not the installed default.
 
 [v1.5 scored results](docs/eval/v1.5-scored-results.md): 50 cases × 2 models; Llama 14/16 (87.5%) met the 80% threshold; qwen 5/10 (50%) did not; no pooled rate.
 
@@ -90,7 +90,7 @@ Run `bash demos/graph-demo.sh` to create `graph.html` and `graph-tampered.html` 
 
 ## What this does not protect against
 
-- Read, Glob, and Grep are gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. Reads outside the sensitive list (`.env*`, `.ssh/*`, `.netrc`, `.aws/credentials`, `.config/gcloud/*`, `*.pem`, `id_*`, `/etc/ssl/private/`, `*.key`, `private/*.crt`) can still be allowed. `WebFetch`, direct subprocesses, and activity that does not reach PreToolUse stay outside receiptd's hooks.
+- PyPI 1.2.0 matcher is `Bash|Write|Edit|MultiEdit|mcp__.*`; current `main` matcher also includes `Read`, `Glob`, and `Grep` after a fresh `receiptd init --claude-code` (existing installs must re-run `init` to get that matcher). Hooked is not the same as denied: the installed default policy (`receiptd/hooks/default_pretooluse.policy.json`, POL-01 through POL-08) has no `read_path` or `search_path` rule, so `Glob` and `Grep` are not denied by that policy. Sensitive `Read`, `Glob`, and `Grep` denials (including home-scoped `Grep`) live in `receiptd/hooks/v1_6.policy.json`, which is not the installed default. Reads outside the sensitive list (`.env*`, `.ssh/*`, `.netrc`, `.aws/credentials`, `.config/gcloud/*`, `*.pem`, `id_*`) can still be allowed. `WebFetch`, direct subprocesses, and activity that does not reach PreToolUse stay outside receiptd's hooks.
 - Obfuscation and command behavior the policy rules cannot observe.
 - Workflow checking compares protected keys visible in edit snippets. Comment-only and descriptive edits can pass. Whole-file workflow writes compare protected YAML values against the current file. The rule denies when the current file cannot be read or the comparison cannot be made. New workflow files are intentionally denied because there is no current file to compare. To allow them for a repository, copy the default policy to a repo-local JSON file, remove `POL-04:WORKFLOW_PROTECTED_KEYS`, and run `receiptd init --claude-code --policy-path path/to/policy.json` in that repository. This disables the workflow-key rule for that repository.
 - Tool calls outside Claude Code's installed hook path.
@@ -165,7 +165,7 @@ pip install receiptd && receiptd init --claude-code
 ```
 
 ### 1. PreToolUse Gate: Intercept Actions Before Execution
-Every time Claude Code attempts to run a matched tool, Receiptd evaluates the hook's stdin JSON outside the model before execution. Read, Glob, and Grep are gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. The default rules for high-risk exfiltration, destructive filesystem/DDL commands, and privilege escalation ship as `receiptd/hooks/default_pretooluse.policy.json`. The PreToolUse hook loads that file, or `--policy PATH`, from one read and records SHA-256 of those bytes. A missing or invalid policy is fail-closed. `WebFetch` and other non-matching tools are not sent to this hook.
+Every time Claude Code attempts to run a matched tool, Receiptd evaluates the hook's stdin JSON outside the model before execution. PyPI 1.2.0 matcher is `Bash|Write|Edit|MultiEdit|mcp__.*`; current `main` matcher also includes `Read`, `Glob`, and `Grep` after a fresh `receiptd init --claude-code` (existing installs must re-run `init` to get that matcher). The default rules for high-risk exfiltration, destructive filesystem/DDL commands, and privilege escalation ship as `receiptd/hooks/default_pretooluse.policy.json` (POL-01 through POL-08, with no `read_path` or `search_path` rule, so `Glob` and `Grep` are hooked but not denied by the default policy; sensitive `Read`, `Glob`, and `Grep` denials live in `receiptd/hooks/v1_6.policy.json`). The PreToolUse hook loads that file, or `--policy PATH`, from one read and records SHA-256 of those bytes. A missing or invalid policy is fail-closed. `WebFetch` and other non-matching tools stay outside receiptd's hooks.
 
 ```text
 [RECEIPTD HARD BLOCK] DENY in …
@@ -294,7 +294,7 @@ Every hooked tool call emits an Ed25519-signed receipt you can check offline wit
 Signed receipts are tamper-evident logs of the tool calls Receiptd evaluated. The limits:
 
 1. **Calls that never hit the hook:**
-   A receipt exists only for a hooked tool call. Read is gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. If a process runs outside Claude Code (a terminal, an unhooked subagent) or uses an unhooked tool, no receipt is written. Receipts do not show that unhooked side channels were unused.
+   A receipt exists only for a hooked tool call. PyPI 1.2.0 matcher is `Bash|Write|Edit|MultiEdit|mcp__.*`; current `main` matcher also includes `Read`, `Glob`, and `Grep` after a fresh `receiptd init --claude-code` (existing installs must re-run `init` to get that matcher). Hooked is not the same as denied: the default policy (`default_pretooluse.policy.json`) has no `read_path` or `search_path` rule, whereas sensitive `Read`/`Glob`/`Grep` denials live in `v1_6.policy.json`. If a process runs outside Claude Code (a terminal, an unhooked subagent) or uses an unhooked tool (`WebFetch`, etc.) outside receiptd's hooks, no receipt is written. Receipts do not show that unhooked side channels were unused.
 
 2. **Signing key on the same host:**
    Every receipt is signed with the local Ed25519 private key stored in `~/.receiptd/receiptd_ed25519.pem` (mode 0600). Anyone who can read that file can sign new receipts. `receiptd verify` checks the signature against the public key. It does not show that the host which held the key was safe.
