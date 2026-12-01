@@ -1,6 +1,6 @@
-# Birkin Roadmap
+# Receiptd Roadmap
 
-Birkin's roadmap is driven by concrete failure modes in agentic AI security — not speculation, just engineering. Each tier closes specific attack surface identified in [THREAT_MODEL.md](THREAT_MODEL.md).
+Receiptd's roadmap is driven by concrete failure modes in agentic AI security — not speculation, just engineering. Each tier closes specific attack surface identified in [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ---
 
@@ -25,7 +25,7 @@ These items close the most severe gaps in the current threat model.
 
 *Target: Weeks 3–4 | Requires Tier 1 complete*
 
-This tier converts Birkin from an audit layer into a control plane.
+This tier converts Receiptd from an audit layer into a control plane.
 
 | Item | Description | Status |
 |------|-------------|--------|

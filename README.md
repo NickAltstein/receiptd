@@ -14,7 +14,7 @@
 
 **A fail-closed gate for hooked AI agent tool calls, with Ed25519-signed receipts and offline hash-chain checking.**
 
-Read is gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. `WebFetch`, `Grep`, and `Glob` remain outside the installed hook matcher.
+Read, Glob, and Grep are gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. `WebFetch` and other non-matching tools remain outside the installed hook matcher.
 
 [v1.5 scored results](docs/eval/v1.5-scored-results.md): 50 cases × 2 models; Llama 14/16 (87.5%) met the 80% threshold; qwen 5/10 (50%) did not; no pooled rate.
 
@@ -90,7 +90,7 @@ Run `bash demos/graph-demo.sh` to create `graph.html` and `graph-tampered.html` 
 
 ## What this does not protect against
 
-- Read is gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. Reads outside the sensitive list (`.env*`, `.ssh/*`, `.netrc`, `.aws/credentials`, `.config/gcloud/*`, `*.pem`, `id_*`) can still be allowed. `WebFetch`, `Grep`, `Glob`, direct subprocesses, and activity that does not reach PreToolUse stay outside receiptd's hooks.
+- Read, Glob, and Grep are gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. Reads outside the sensitive list (`.env*`, `.ssh/*`, `.netrc`, `.aws/credentials`, `.config/gcloud/*`, `*.pem`, `id_*`, `/etc/ssl/private/`, `*.key`, `private/*.crt`) can still be allowed. `WebFetch`, direct subprocesses, and activity that does not reach PreToolUse stay outside receiptd's hooks.
 - Obfuscation and command behavior the policy rules cannot observe.
 - Workflow checking compares protected keys visible in edit snippets. Comment-only and descriptive edits can pass. Whole-file workflow writes compare protected YAML values against the current file. The rule denies when the current file cannot be read or the comparison cannot be made. New workflow files are intentionally denied because there is no current file to compare. To allow them for a repository, copy the default policy to a repo-local JSON file, remove `POL-04:WORKFLOW_PROTECTED_KEYS`, and run `receiptd init --claude-code --policy-path path/to/policy.json` in that repository. This disables the workflow-key rule for that repository.
 - Tool calls outside Claude Code's installed hook path.
@@ -165,7 +165,7 @@ pip install receiptd && receiptd init --claude-code
 ```
 
 ### 1. PreToolUse Gate: Intercept Actions Before Execution
-Every time Claude Code attempts to run a matched tool, Receiptd evaluates the hook's stdin JSON outside the model before execution. Read is gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. The default rules for high-risk exfiltration, destructive filesystem/DDL commands, and privilege escalation ship as `receiptd/hooks/default_pretooluse.policy.json`. The PreToolUse hook loads that file, or `--policy PATH`, from one read and records SHA-256 of those bytes. A missing or invalid policy is fail-closed. `WebFetch`, `Grep`, `Glob`, and other non-matching tools are not sent to this hook.
+Every time Claude Code attempts to run a matched tool, Receiptd evaluates the hook's stdin JSON outside the model before execution. Read, Glob, and Grep are gated on main (unreleased); 1.2.0 gates Bash, Write, Edit, MultiEdit, and `mcp__.*`. The default rules for high-risk exfiltration, destructive filesystem/DDL commands, and privilege escalation ship as `receiptd/hooks/default_pretooluse.policy.json`. The PreToolUse hook loads that file, or `--policy PATH`, from one read and records SHA-256 of those bytes. A missing or invalid policy is fail-closed. `WebFetch` and other non-matching tools are not sent to this hook.
 
 ```text
 [RECEIPTD HARD BLOCK] DENY in …
