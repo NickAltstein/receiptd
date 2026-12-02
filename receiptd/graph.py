@@ -9,7 +9,8 @@ from pathlib import Path
 from .crypto import get_pubkey_id
 from .models import AgentIdentity
 
-LOGO_PATH = Path(__file__).resolve().parent / "card" / "assets" / "logo.png"
+LOGO_PATH = Path(__file__).resolve().parent / "card" / "assets" / "lockup.png"
+LOGO_BLACK_PATH = LOGO_PATH.with_name("lockup-black.png")
 
 IDENTIFIER = re.compile(r"[A-Za-z0-9_:-]{1,128}")
 HEX = re.compile(r"[a-fA-F0-9]{64}")
@@ -51,14 +52,23 @@ def _identity_block(rows):
 
 
 def _logo_img() -> str:
-    """Inline the packaged logo so the page stays a single offline file."""
+    """Inline the packaged lockup so the page stays a single offline file.
+
+    Black lockup on light backgrounds, white lockup when the viewer prefers
+    dark. If the black variant is missing, the white one is used for both.
+    """
     try:
-        data = LOGO_PATH.read_bytes()
+        white = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
     except OSError:
         return ""
-    encoded = base64.b64encode(data).decode("ascii")
-    return (f'<img class="logo" src="data:image/png;base64,{encoded}" '
-            'alt="Receiptd" width="40" height="40">')
+    try:
+        black = base64.b64encode(LOGO_BLACK_PATH.read_bytes()).decode("ascii")
+    except OSError:
+        black = white
+    return ('<picture><source media="(prefers-color-scheme: dark)" '
+            f'srcset="data:image/png;base64,{white}">'
+            f'<img class="logo" src="data:image/png;base64,{black}" '
+            'alt="Receiptd" width="125" height="32"></picture>')
 
 
 def render_graph(snapshot: str, passed: bool, failure: int | None, show_args: bool) -> str:
@@ -121,6 +131,9 @@ def render_graph(snapshot: str, passed: bool, failure: int | None, show_args: bo
 <p>Arguments hash <code>{_field(row.get("args_sha256"), HEX)}</code></p>
 {args}</details></li>''')
 
+    logo = _logo_img()
+    # The lockup already reads "Receiptd"; the heading names the page.
+    heading = "session" if logo else "receiptd session"
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -139,9 +152,9 @@ pre {{ white-space: pre-wrap; }}
 summary {{ cursor: pointer; }}
 .brand {{ display: flex; align-items: center; gap: .75rem; }}
 .brand h1 {{ margin: .4rem 0; }}
-.logo {{ background: #0b0d11; border-radius: .5rem; padding: .25rem; flex: none; }}
+.logo {{ display: block; flex: none; height: 2rem; width: auto; }}
 </style></head><body>
-<header><div class="brand">{_logo_img()}<h1>receiptd session</h1></div>
+<header><div class="brand">{logo}<h1>{heading}</h1></div>
 <p>Session ID: {_summary(rows, "session_id", IDENTIFIER)}</p>
 <p>Policy name: {_summary(rows, "policy_name", IDENTIFIER)}</p>
 <p>Policy hash: <code>{_summary(rows, "policy_sha256", HEX)}</code></p>

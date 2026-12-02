@@ -123,25 +123,30 @@ signed evidence, so redaction applies unchanged.
 
 ## Logo lockup
 
-* The lockup is the mark (`assets/logo.png`) plus a "receiptd" wordmark,
-  set in label-size bold FG.
-* The mark is cropped to its visible pixels: 35x40px at 1200x630 and
-  42x48px at 1080x1080. Both are above the 24px minimum.
-* Clear space between the mark and the wordmark is 16px. That is the label
-  cap height (13px or 15px), rounded up to the next grid unit.
-* The title "Trifecta Card" follows the wordmark after exactly one label
-  cap height, in DIM. The subtitle sits below them, ending at the mark's
-  height.
-* At a 320px thumbnail the wordmark is about 3.5px tall and no longer
-  reads, so the mark alone carries recognition at that size. Both sizes
-  come from the same file; the wordmark simply drops below legibility.
+* The card header uses the Receiptd lockup, the receipt-and-# mark plus
+  the "Receiptd" wordmark: `receiptd/card/assets/lockup.png`, white on
+  transparent.
+* `lockup-black.png` is the same artwork in black for light backgrounds;
+  the ledger page (`receiptd graph`) switches between the two with
+  `prefers-color-scheme`. `logo.png` is the mark alone, on a square canvas.
+* All three come from one master image, so their shapes are identical.
+* The lockup is 48px tall at 1200x630 and 56px at 1080x1080, well above
+  the 24px minimum.
+* Clear space after the lockup equals the wordmark's cap height: the "R"
+  is 190 of the lockup's 410 master pixels, so 22px at 1200x630 and 26px
+  at 1080x1080.
+* The title "Trifecta Card" and the subtitle stack to the right of that
+  clear space.
+* At a 320px-wide thumbnail the lockup is about 13px tall and the wordmark
+  cap height about 6px. Both the mark and "Receiptd" still read; we
+  checked a LANCZOS downscale of the demo render.
 
 ## SVG parity
 
 * `render_card_svg` walks the same operations as the PNG renderer.
 * Text is `<text>` at the same baseline coordinates and sizes, so it stays
   selectable. Glyphs are `<polygon>`/`<circle>` with the same points.
-* The mark is embedded as the same cropped and resized PNG.
+* The lockup is embedded as the same cropped and resized PNG.
 * Rasterised in Chromium, the 1200x630 SVG differs from the PNG in 0.9% of
   pixels by more than 40/255, all of it on glyph anti-aliasing edges.
 

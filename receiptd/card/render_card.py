@@ -24,6 +24,10 @@ SQUARE_SIZE = (1080, 1080)
 SUPPORTED_SIZES = (SOCIAL_SIZE, SQUARE_SIZE)
 
 DEFAULT_LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
+DEFAULT_LOCKUP_PATH = Path(__file__).resolve().parent / "assets" / "lockup.png"
+# Cap height of the "R" in the lockup's wordmark as a share of lockup height
+# (190 of 410 px in the master artwork); sets the lockup's clear space.
+WORDMARK_CAP_RATIO = 190 / 410
 REPO_URL = "github.com/NickAltstein/receiptd"
 SUBTITLE_TEXT = "Signed summary of a session's tool-use profile"
 FOOTER_SUMMARY = "Generated locally · Ed25519-signed · offline hash-chain checking"
@@ -236,17 +240,17 @@ def _resolve_logo_path(logo_path: Path | str | None) -> Path:
 # ---------------------------------------------------------------------------
 
 GRID = 8
-BAND_H = 4  # top edge; verdict red only on DENY, neutral otherwise
+BAND_H = 4  # top edge; red only for a RED verdict, neutral otherwise
 
 # Per-composition metrics. Four type sizes per card: verdict, numeral, label, footer.
 COMPOSITIONS = {
     SOCIAL_SIZE: {
-        "margin": 48, "mark": 40, "gutter": 24,
+        "margin": 48, "mark": 48, "gutter": 24,
         "sizes": {"verdict": 56, "numeral": 40, "label": 18, "footer": 14},
         "evidence_rows": 0,
     },
     SQUARE_SIZE: {
-        "margin": 56, "mark": 48, "gutter": 32,
+        "margin": 56, "mark": 56, "gutter": 32,
         "sizes": {"verdict": 72, "numeral": 48, "label": 20, "footer": 16},
         "evidence_rows": 8,
     },
@@ -276,8 +280,13 @@ def _composition(width: int, height: int) -> dict:
 
 
 def _logo_mark(logo_path: Path | str | None, height: int) -> Image.Image:
-    """The shield cropped to its visible pixels and scaled to ``height``."""
-    with Image.open(_resolve_logo_path(logo_path)) as raw:
+    """Brand image cropped to its visible pixels and scaled to ``height``.
+
+    Default is the lockup (mark + wordmark); a caller-supplied ``logo_path``
+    is drawn as given.
+    """
+    path = DEFAULT_LOCKUP_PATH if logo_path is None else _resolve_logo_path(logo_path)
+    with Image.open(path) as raw:
         mark = raw.convert("RGBA")
     box = mark.getchannel("A").getbbox()
     if box:
@@ -287,7 +296,7 @@ def _logo_mark(logo_path: Path | str | None, height: int) -> Image.Image:
 
 
 def _glyph_points(level: str, box: tuple[float, float, float, float]) -> list[tuple[float, float]]:
-    """Verdict glyph geometry: octagon (DENY), triangle (CAUTION). CLEAR is a circle."""
+    """Verdict glyph geometry: octagon (RED), triangle (YELLOW). GREEN is a circle."""
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
     if level == "RED":
@@ -342,14 +351,14 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
 
     tri_count, total_sessions, tri_pct = _trifecta_stats(report)
 
-    # Top edge: the only full-bleed colour, and only for DENY.
+    # Top edge: the only full-bleed colour, and red only for a RED verdict.
     ops.append(("rect", (0, 0, width, BAND_H), RED if level == "RED" else BORDER))
 
     # Header: mark alone, title and subtitle stacked to the mark's height, meta right.
     mark_h = comp["mark"]
     mark = _logo_mark(logo_path, mark_h)
     ops.append(("logo", (inner_l, m, inner_l + mark.width, m + mark_h)))
-    clear = 2 * GRID  # >= label cap height at both sizes (13px / 15px measured)
+    clear = round(mark_h * WORDMARK_CAP_RATIO)  # clear space = wordmark cap height
     text_x = inner_l + mark.width + clear
     title_base = m + _cap_height("regular", sizes["label"]) + 3
     sub_base = m + mark_h - 2
@@ -357,10 +366,8 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     meta_w = min(width_of(meta, "regular", "label"), inner_w / 2)
     text(inner_r, title_base, fit(meta, "regular", "label", meta_w), "regular", "label", DIM, "rs")
     # Lockup: mark + "receiptd" wordmark; the title follows after one cap height.
-    text(text_x, title_base, "receiptd", "bold", "label", FG)
-    title_x = text_x + width_of("receiptd", "bold", "label") + _cap_height("regular", sizes["label"])
-    title_w = inner_r - title_x - meta_w - 2 * GRID
-    text(title_x, title_base, fit("Trifecta Card", "regular", "label", title_w), "regular", "label", DIM)
+    title_w = inner_r - text_x - meta_w - 2 * GRID
+    text(text_x, title_base, fit("Trifecta Card", "regular", "label", title_w), "regular", "label", FG)
     text(text_x, sub_base, fit(SUBTITLE_TEXT, "regular", "footer", inner_r - text_x), "regular", "footer", DIM)
 
     # Verdict: glyph + word in the verdict colour, sentence below.
