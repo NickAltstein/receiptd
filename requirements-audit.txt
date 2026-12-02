@@ -1,0 +1,19 @@
+# Resolved runtime dependencies from pyproject.toml for Python 3.12.
+# Refresh this file when runtime dependency constraints change.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+cffi==2.1.1
+cryptography==51.0.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+pillow==13.0.0
+pycparser==3.12
+pydantic==2.14.4
+pydantic-core==2.50.5
+pygments==2.21.0
+pyyaml==6.0.4
+rich==15.0.0
+shellingham==1.5.4
+typer==0.29.3
+typing-extensions==4.16.0
+typing-inspection==0.4.5
