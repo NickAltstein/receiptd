@@ -2,6 +2,8 @@
 
 The `release.yml` workflow runs when a GitHub release is published. It builds one sdist and wheel from the release tag, writes `SHA256SUMS`, creates two CycloneDX 1.6 documents, requests GitHub build-provenance attestations, and attaches the distributions and evidence to the release page. Only after that run succeeds does `publish.yml` download its `release-evidence` artifact, check the hashes, stage the same wheel and sdist bytes, and upload those files to PyPI. `publish.yml` does not build a second wheel.
 
+The GitHub release becomes public before the PyPI upload. Its PyPI link can be unavailable until the evidence workflow and publisher finish; if evidence fails, PyPI publication does not start. Rerunning the evidence workflow replaces release assets with the newly checked build. If that version is already on PyPI, a different wheel or sdist digest stops replacement.
+
 From a checkout of the release tag, download the release assets (set `TAG` to the release you are checking):
 
 ```bash

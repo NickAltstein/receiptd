@@ -7,6 +7,9 @@ import hashlib
 import json
 from email.parser import BytesParser
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 
@@ -122,15 +125,42 @@ def verify_dependency_sbom(path: Path, version: str) -> None:
         raise ValueError("dependency SBOM has an empty dependency graph")
 
 
+def check_existing_pypi(dist: Path) -> None:
+    """Refuse a release-asset replacement that would diverge from published PyPI files."""
+    wheel = one_artifact(dist, "*.whl")
+    sdist = one_artifact(dist, "*.tar.gz")
+    name, version, _ = wheel_inventory(wheel)
+    url = f"https://pypi.org/pypi/{quote(name)}/{quote(version)}/json"
+    request = Request(url, headers={"Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=15) as response:
+            release = json.load(response)
+    except HTTPError as exc:
+        if exc.code == 404:
+            print(f"PyPI {name} {version} is not published yet")
+            return
+        raise
+    published = {
+        item["filename"]: item["digests"]["sha256"]
+        for item in release.get("urls", [])
+    }
+    for artifact in (wheel, sdist):
+        if published.get(artifact.name) != sha256(artifact.read_bytes()):
+            raise ValueError(f"PyPI {artifact.name} differs from this release build")
+    print(f"PyPI {name} {version} matches both distribution files")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("create", "verify"))
+    parser.add_argument("command", choices=("create", "verify", "check-existing-pypi"))
     parser.add_argument("dist", type=Path)
     args = parser.parse_args()
     if args.command == "create":
         create(args.dist)
-    else:
+    elif args.command == "verify":
         verify(args.dist)
+    else:
+        check_existing_pypi(args.dist)
 
 
 if __name__ == "__main__":

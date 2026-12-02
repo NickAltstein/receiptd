@@ -81,4 +81,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$RELEASE_TAG" dist/* -R "$GITHUB_REPOSITORY"
+        run: |
+          python scripts/release_evidence.py check-existing-pypi dist
+          gh release upload "$RELEASE_TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
