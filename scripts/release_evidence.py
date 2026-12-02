@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 
 SBOM_NAME = "receiptd-wheel.cdx.json"
+DEPENDENCY_SBOM_NAME = "receiptd-deps.cdx.json"
 
 
 def sha256(data: bytes) -> str:
@@ -73,9 +74,12 @@ def expected_bom(wheel: Path) -> dict:
 def create(dist: Path) -> None:
     wheel = one_artifact(dist, "*.whl")
     sdist = one_artifact(dist, "*.tar.gz")
+    dependency_sbom = dist / DEPENDENCY_SBOM_NAME
+    _, version, _ = wheel_inventory(wheel)
+    verify_dependency_sbom(dependency_sbom, version)
     sbom = dist / SBOM_NAME
     sbom.write_text(json.dumps(expected_bom(wheel), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    artifacts = sorted((wheel, sdist, sbom), key=lambda path: path.name)
+    artifacts = sorted((wheel, sdist, sbom, dependency_sbom), key=lambda path: path.name)
     (dist / "SHA256SUMS").write_text(
         "".join(f"{sha256(path.read_bytes())}  {path.name}\n" for path in artifacts),
         encoding="ascii",
@@ -88,7 +92,34 @@ def verify(dist: Path) -> None:
     actual = json.loads((dist / SBOM_NAME).read_text(encoding="utf-8"))
     if actual != expected_bom(wheel):
         raise ValueError("SBOM file names, hashes, or wheel metadata differ from wheel contents")
+    _, version, _ = wheel_inventory(wheel)
+    verify_dependency_sbom(dist / DEPENDENCY_SBOM_NAME, version)
     print(f"SBOM matches {len(actual['components'])} wheel files")
+
+
+def verify_dependency_sbom(path: Path, version: str) -> None:
+    bom = json.loads(path.read_text(encoding="utf-8"))
+    components = bom.get("components")
+    dependencies = bom.get("dependencies")
+    if bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.6":
+        raise ValueError("dependency SBOM is not CycloneDX 1.6")
+    if not isinstance(components, list) or not isinstance(dependencies, list):
+        raise ValueError("dependency SBOM lacks components or dependency graph")
+    observed = {
+        str(component.get("name", "")).lower().replace("_", "-"): str(component.get("version", ""))
+        for component in components if isinstance(component, dict)
+    }
+    if observed.get("receiptd") != version:
+        raise ValueError("dependency SBOM receiptd version differs from wheel")
+    requirements = Path(__file__).resolve().parents[1] / "requirements-audit.txt"
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        name, pinned_version = line.split("==", 1)
+        if observed.get(name.lower().replace("_", "-")) != pinned_version:
+            raise ValueError(f"dependency SBOM lacks pinned package {name}=={pinned_version}")
+    if not any(isinstance(entry, dict) and entry.get("dependsOn") for entry in dependencies):
+        raise ValueError("dependency SBOM has an empty dependency graph")
 
 
 def main() -> None:

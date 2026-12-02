@@ -1,12 +1,12 @@
 # Check release evidence
 
-The `release.yml` workflow runs when a GitHub release is published. It builds its own sdist and wheel from the release tag, writes `SHA256SUMS` and a CycloneDX 1.6 inventory of every file in that wheel, and requests GitHub build-provenance attestations for the files in `dist/`. The evidence is uploaded as the `release-evidence` workflow artifact. The separate `publish.yml` workflow builds and uploads to PyPI; do not assume its wheel has the same bytes. Compare SHA-256 digests before applying this evidence to a PyPI download.
+The `release.yml` workflow runs when a GitHub release is published. It builds one sdist and wheel from the release tag, writes `SHA256SUMS`, creates two CycloneDX 1.6 documents, requests GitHub build-provenance attestations, and attaches the distributions and evidence to the release page. Only after that run succeeds does `publish.yml` download its `release-evidence` artifact, check the hashes, stage the same wheel and sdist bytes, and upload those files to PyPI. `publish.yml` does not build a second wheel.
 
-From a checkout of the release tag, find the release-evidence run and download its artifact (replace `RUN_ID` with the run you selected):
+From a checkout of the release tag, download the release assets (set `TAG` to the release you are checking):
 
 ```bash
-gh run list -R NickAltstein/receiptd --workflow release.yml --event release
-gh run download RUN_ID -R NickAltstein/receiptd -n release-evidence -D dist
+TAG=v1.3.0
+gh release download "$TAG" -R NickAltstein/receiptd -D dist
 ```
 
 Check the artifact bytes against the checksum file. This command uses GNU `sha256sum` and runs from the downloaded `dist` directory:
@@ -22,12 +22,19 @@ gh attestation verify dist/*.whl -R NickAltstein/receiptd
 gh attestation verify dist/*.tar.gz -R NickAltstein/receiptd
 ```
 
-Compare the CycloneDX file components and SHA-256 hashes against the exact members of the wheel, and check the wheel digest in its metadata component:
+`receiptd-wheel.cdx.json` inventories the exact wheel members. Compare those file components and SHA-256 hashes with the wheel, then check that `receiptd-deps.cdx.json` lists receiptd, third-party packages, and a dependency graph:
 
 ```bash
 python3 scripts/release_evidence.py verify dist
 ```
 
-The SBOM is a **wheel file inventory**. It does not claim to enumerate resolved external dependencies; `requirements-audit.txt` is the separately pinned Python 3.12 runtime dependency resolution used by CI's `pip-audit` job.
+The dependency SBOM describes a clean Python 3.12 environment with the release wheel and the pinned runtime dependencies in `requirements-audit.txt`. It is an installed-environment dependency graph, not a claim that all users resolve the same versions on every supported Python version. The wheel inventory separately binds individual ZIP members to hashes.
 
-**UNVERIFIED:** No release was published during this session, so the `release: published` workflow, artifact download, and `gh attestation verify` commands have not run against a real release. The PyPI workflow's separately built distributions have not been compared with this workflow's output.
+After PyPI publication, compare a downloaded wheel with the release asset:
+
+```bash
+python3 -m pip download --no-deps --only-binary=:all: --dest pypi "receiptd==${TAG#v}"
+cmp pypi/receiptd-*.whl dist/receiptd-*.whl
+```
+
+**UNVERIFIED:** No release was published during this session. The release-asset upload, cross-workflow artifact download, PyPI publication, and `gh attestation verify` commands have not run against a real release. The PyPI byte comparison above also awaits that release.
