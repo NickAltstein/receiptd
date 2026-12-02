@@ -79,3 +79,18 @@ def test_graph_includes_arguments_only_when_requested():
     page = render_graph(snapshot, True, None, True)
     assert "&lt;example&gt;" in page
     assert "Check before sharing" in page
+
+
+def test_graph_hides_policy_name_when_not_recorded(pages):
+    """Hook receipts record the policy hash, not a name; the page shows no empty name row."""
+    import json
+
+    from receiptd.graph import render_graph
+
+    for page in pages:
+        assert "Policy name" not in page
+        assert "Policy hash" in page
+    named = render_graph(json.dumps({"policy_name": "v1_6", "policy_sha256": "a" * 64}), True, None, False)
+    assert "<dt>Policy name</dt><dd>v1_6</dd>" in named
+    unnamed = render_graph(json.dumps({"policy_name": "<bad name>"}), True, None, False)
+    assert "Policy name" not in unnamed

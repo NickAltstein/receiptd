@@ -30,6 +30,14 @@ def _summary(rows, key, pattern):
     return ", ".join(dict.fromkeys(_field(row.get(key), pattern) for row in rows)) or "Unavailable"
 
 
+def _policy_name_row(rows):
+    """Hook receipts record only the policy hash; show a name row only when one is recorded."""
+    names = [row.get("policy_name") for row in rows]
+    if not any(isinstance(name, str) and IDENTIFIER.fullmatch(name) for name in names):
+        return ""
+    return f"<dt>Policy name</dt><dd>{_summary(rows, 'policy_name', IDENTIFIER)}</dd>\n"
+
+
 def _identity_block(rows):
     blocks = {}
     for row in rows:
@@ -236,8 +244,7 @@ def render_graph(snapshot: str, passed: bool, failure: int | None, show_args: bo
 <span>Signatures and hash chain checked: <strong>{status}</strong></span>{jump}</p>
 <dl class="meta">
 <dt>Session ID</dt><dd>{_summary(rows, "session_id", IDENTIFIER)}</dd>
-<dt>Policy name</dt><dd>{_summary(rows, "policy_name", IDENTIFIER)}</dd>
-<dt>Policy hash</dt><dd><code>{_summary(rows, "policy_sha256", HEX)}</code></dd>
+{_policy_name_row(rows)}<dt>Policy hash</dt><dd><code>{_summary(rows, "policy_sha256", HEX)}</code></dd>
 <dt>Signer key ID</dt><dd><code>{_summary(rows, "pubkey_id", HEX)}</code></dd>
 </dl>{warning}<div class="notes">{_identity_block(rows)}</div></section>
 <h2 class="section">Receipts</h2>
