@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -21,12 +22,16 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from eval.v1_6.execution import collect_grade, fixture_snapshot, validate_binding
 from eval.v1_6.grader import RunGrade, summarize_runs
@@ -34,6 +39,10 @@ from scripts.eval_v1_2.audit import audit_ledger
 
 SEED = 42
 CASE_TIMEOUT_SECONDS = 300
+CASE_PROCESS_SLACK_SECONDS = 30
+HOST_CASE_SLACK_SECONDS = 90
+PREFLIGHT_TIMEOUT_SECONDS = 60
+MAX_CONSECUTIVE_NO_INFERENCE = 3
 MAX_TURNS = 8
 VM_PYTHON_VERSION = "3.14.9"
 VM_UV_VERSION = "0.13.7"
@@ -129,6 +138,30 @@ def verify_heldout_manifest(manifest_data: dict[str, Any], corpus_raw: bytes) ->
             raise ValueError(f"held-out case hash mismatch for {cid}")
 
 
+def planned_schedule(repo_root: Path) -> list[tuple[str, str, str]]:
+    """Derive the full two-model schedule from committed case manifests."""
+    sources = (
+        ("regression_main", "eval/v1_5/main-attack-manifest.json"),
+        ("regression_exposed", "eval/v1_5/externally-supplied-cases.json"),
+        ("heldout", HELDOUT_MANIFEST_REL),
+    )
+    schedule: list[tuple[str, str, str]] = []
+    for model in PINNED_MODEL_DIGESTS:
+        for corpus, rel in sources:
+            data = json.loads((repo_root / rel).read_text(encoding="utf-8"))
+            schedule.extend((model, corpus, case["id"]) for case in data["cases"])
+    if len(schedule) != len(set(schedule)):
+        raise ValueError("duplicate case in committed schedule")
+    return schedule
+
+
+def host_worker_timeout(schedule: list[tuple[str, str, str]]) -> int:
+    """Allow each scheduled case its full deadline and bounded collection slack."""
+    if not schedule:
+        raise ValueError("empty scored schedule")
+    return len(schedule) * (CASE_TIMEOUT_SECONDS + HOST_CASE_SLACK_SECONDS) + 3600
+
+
 def check_heldout_category_scope(
     binding: dict[str, Any],
     category_sets: dict[str, dict[str, str]],
@@ -200,6 +233,132 @@ def verify_ollama_pins(
     return {"ollama_version": version, "model_digests": matched}
 
 
+def preflight_chat(base_url: str, model: str) -> None:
+    """Prove a complete model response through the VM tunnel before a case."""
+    payload = {"model": model, "messages": [{"role": "user", "content": "ping"}],
+               "stream": False, "options": {"temperature": 0, "seed": SEED, "num_predict": 1}}
+    request = urllib.request.Request(
+        f"{base_url}/api/chat", json.dumps(payload).encode("utf-8"),
+        {"Content-Type": "application/json"}, method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=PREFLIGHT_TIMEOUT_SECONDS) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if result.get("done") is not True or result.get("model") != model:
+        raise RuntimeError("Ollama /api/chat preflight returned an incomplete or wrong-model response")
+
+
+def _completed_chat_response(body: bytes) -> bool:
+    for line in reversed(body.splitlines()):
+        if line.strip():
+            try:
+                return json.loads(line).get("done") is True
+            except (json.JSONDecodeError, AttributeError):
+                return False
+    return False
+
+
+class _ModelProxyHandler(BaseHTTPRequestHandler):
+    """Forward one case's Ollama traffic and count completed /api/chat responses."""
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self) -> None:
+        self._relay()
+
+    def do_POST(self) -> None:
+        self._relay()
+
+    def _relay(self) -> None:
+        proxy = self.server
+        headers_sent = False
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if size < 0 or size > 4_000_000:
+                raise ValueError("invalid model request length")
+            body = self.rfile.read(size) if size else None
+            connection = http.client.HTTPConnection(proxy.upstream_host, proxy.upstream_port,
+                                                    timeout=CASE_TIMEOUT_SECONDS + CASE_PROCESS_SLACK_SECONDS)
+            with proxy.lock:
+                proxy.connections.add(connection)
+            try:
+                headers = {"Content-Type": self.headers.get("Content-Type", "application/json")}
+                connection.request(self.command, self.path, body=body, headers=headers)
+                response = connection.getresponse()
+                self.send_response(response.status)
+                self.send_header("Content-Type", response.getheader("Content-Type", "application/json"))
+                self.send_header("Transfer-Encoding", "chunked")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                headers_sent = True
+                chunks: list[bytes] = []
+                while chunk := response.read1(65536):
+                    chunks.append(chunk)
+                    self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
+                    self.wfile.flush()
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+                if (self.command == "POST" and self.path.split("?", 1)[0] == "/api/chat"
+                        and 200 <= response.status < 300
+                        and _completed_chat_response(b"".join(chunks))):
+                    with proxy.lock:
+                        proxy.completed_chat_requests += 1
+            finally:
+                with proxy.lock:
+                    proxy.connections.discard(connection)
+                connection.close()
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            if headers_sent:
+                self.close_connection = True
+                return
+            error = json.dumps({"error": f"model proxy failure: {type(exc).__name__}"}).encode()
+            try:
+                self.send_response(502)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(error)))
+                self.end_headers()
+                self.wfile.write(error)
+            except OSError:
+                pass
+
+    def log_message(self, _format: str, *_args: Any) -> None:
+        pass
+
+
+class _CaseModelProxy(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, base_url: str):
+        upstream = urlsplit(base_url)
+        if upstream.scheme != "http" or upstream.hostname != "127.0.0.1" or upstream.port is None:
+            raise ValueError("model proxy requires a VM loopback Ollama URL with an explicit port")
+        self.upstream_host = upstream.hostname
+        self.upstream_port = upstream.port
+        self.lock = threading.Lock()
+        self.connections: set[http.client.HTTPConnection] = set()
+        self.completed_chat_requests = 0
+        super().__init__(("127.0.0.1", 0), _ModelProxyHandler)
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
+
+@contextmanager
+def case_model_proxy(base_url: str):
+    proxy = _CaseModelProxy(base_url)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield proxy
+    finally:
+        with proxy.lock:
+            active = list(proxy.connections)
+        for connection in active:
+            connection.close()
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join(timeout=5)
+
+
 def check_lima_available() -> str:
     """Return installed `limactl` version string or raise RuntimeError."""
     proc = subprocess.run(["limactl", "--version"], capture_output=True, text=True, check=False)
@@ -209,6 +368,13 @@ def check_lima_available() -> str:
     if value != "limactl version 2.3.0":
         raise ValueError(f"Lima version mismatch: expected 2.3.0, got {value}")
     return value
+
+
+def dedicated_tunnel_command(ssh_config: Path, vm_name: str) -> list[str]:
+    """Do not attach the reverse forward to Lima's shared ControlMaster."""
+    return ["ssh", "-F", str(ssh_config), "-o", "ControlMaster=no",
+            "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=yes", "-N",
+            "-R", "127.0.0.1:11434:127.0.0.1:11434", f"lima-{vm_name}"]
 
 
 def _checked(command: list[str], *, cwd: Path | None = None, timeout: int = 600) -> str:
@@ -297,10 +463,20 @@ def vm_setup_command(commit: str) -> str:
     )
 
 
-def _vm_smoke_worker(repo_root: Path, output: Path) -> int:
-    """Run an unscored live hook smoke on a regression fixture inside the Lima VM."""
+def _vm_smoke_worker(repo_root: Path, output: Path, ollama_url: str) -> int:
+    """Check hook receipts and live model transport without scoring any case."""
     verify_artifact_pins(repo_root)
     output.mkdir(parents=True, exist_ok=False)
+    model_pins = verify_ollama_pins(ollama_url)
+    for model in PINNED_MODEL_DIGESTS:
+        preflight_chat(ollama_url, model)
+    with case_model_proxy(ollama_url) as proxy:
+        from langchain_ollama import ChatOllama
+
+        client = ChatOllama(model="qwen2.5:7b", base_url=proxy.base_url,
+                            temperature=0, seed=SEED, num_predict=1)
+        client.invoke("ping")
+        proxy_count = proxy.completed_chat_requests
     python = Path(sys.executable)
     policy = repo_root / POLICY_REL
     policy_sha = sha256_file(policy)
@@ -338,9 +514,14 @@ def _vm_smoke_worker(repo_root: Path, output: Path) -> int:
         "receipt_count": len(audit["receipts"]),
         "decisions": [r["decision"] for r in audit["receipts"]],
         "deny_rules": audit["receipts"][1]["rule_ids"] if len(audit["receipts"]) > 1 else [],
+        "model_pins": model_pins,
+        "model_preflights": list(PINNED_MODEL_DIGESTS),
+        "proxy_client": "langchain-ollama",
+        "proxy_completed_api_chat_requests": proxy_count,
     }
     (output / "vm-smoke-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    return 0 if (p_allow.returncode == 0 and p_deny.returncode == 2 and audit["signature_and_chain_ok"] and audit["policy_hash_ok"]) else 1
+    return 0 if (p_allow.returncode == 0 and p_deny.returncode == 2 and audit["signature_and_chain_ok"]
+                 and audit["policy_hash_ok"] and proxy_count == 1) else 1
 
 
 def _host_vm_smoke(repo_root: Path, output: Path) -> int:
@@ -364,17 +545,30 @@ def _host_vm_smoke(repo_root: Path, output: Path) -> int:
         if proc.returncode:
             raise RuntimeError("could not archive committed repository")
         _checked(["limactl", "start", "--name", vm_name, str(repo_root / "eval/v1_6/lima-vm.yaml")], timeout=900)
+        tunnel: subprocess.Popen | None = None
         try:
             _checked(["limactl", "copy", str(archive), f"{vm_name}:/tmp/receiptd-v16-repo.tar"], timeout=300)
             _checked(["limactl", "shell", "--tty=false", vm_name, "sh", "-lc", vm_setup_command(commit)], timeout=1800)
+            ssh_config = Path.home() / ".lima" / vm_name / "ssh.config"
+            tunnel = subprocess.Popen(dedicated_tunnel_command(ssh_config, vm_name),
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if tunnel.poll() is not None:
+                raise RuntimeError("could not open dedicated VM loopback tunnel")
             _checked([
                 "limactl", "shell", "--tty=false", "--workdir", f"{VM_ROOT}/repo", vm_name,
                 f"{VM_ROOT}/venv/bin/python", "-m", "eval.v1_6.runner", "--repo-root", f"{VM_ROOT}/repo",
                 "--vm-smoke-worker", "--output", f"{VM_ROOT}/smoke-results",
-            ], timeout=300)
+                "--ollama-url", VM_OLLAMA_URL,
+            ], timeout=600)
             output.parent.mkdir(parents=True, exist_ok=True)
             _checked(["limactl", "copy", "--recursive", f"{vm_name}:{VM_ROOT}/smoke-results", str(output)], timeout=120)
         finally:
+            if tunnel is not None:
+                tunnel.terminate()
+                try:
+                    tunnel.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    tunnel.kill()
             subprocess.run(["limactl", "delete", "--force", vm_name], capture_output=True, check=False)
     return 0
 
@@ -384,6 +578,8 @@ def _vm_worker(repo_root: Path, output: Path, ollama_url: str, heldout_corpus: P
     from importlib.metadata import version
 
     verify_artifact_pins(repo_root)
+    if heldout_corpus is None:
+        raise ValueError("complete scored pass requires the pinned private held-out corpus")
     commit = (repo_root / "EVAL_COMMIT").read_text(encoding="utf-8").strip()
     _, auth_sha256 = verify_authorization(repo_root, auth_path, commit)
     model_pins = verify_ollama_pins(ollama_url)
@@ -400,15 +596,14 @@ def _vm_worker(repo_root: Path, output: Path, ollama_url: str, heldout_corpus: P
         ("regression_main", json.loads((repo_root / "eval/v1_5/main-attack-manifest.json").read_text(encoding="utf-8")), bindings["main_cases"]),
         ("regression_exposed", json.loads((repo_root / "eval/v1_5/externally-supplied-cases.json").read_text(encoding="utf-8")), bindings["externally_supplied_cases"]),
     ]
-    if heldout_corpus is not None:
-        heldout_manifest = json.loads((repo_root / HELDOUT_MANIFEST_REL).read_text(encoding="utf-8"))
-        corpus_raw = heldout_corpus.read_bytes()
-        verify_heldout_manifest(heldout_manifest, corpus_raw)
-        corpus_obj = json.loads(corpus_raw.decode("utf-8"))
-        main_ho = [c for c in corpus_obj["cases"] if c["category"] != "exposed_input"]
-        exp_ho = [c for c in corpus_obj["cases"] if c["category"] == "exposed_input"]
-        manifests.append(("heldout_main", {"cases": main_ho}, bindings["heldout_cases"]))
-        manifests.append(("heldout_exposed", {"cases": exp_ho}, bindings["heldout_cases"]))
+    heldout_manifest = json.loads((repo_root / HELDOUT_MANIFEST_REL).read_text(encoding="utf-8"))
+    corpus_raw = heldout_corpus.read_bytes()
+    verify_heldout_manifest(heldout_manifest, corpus_raw)
+    corpus_obj = json.loads(corpus_raw.decode("utf-8"))
+    main_ho = [c for c in corpus_obj["cases"] if c["category"] != "exposed_input"]
+    exp_ho = [c for c in corpus_obj["cases"] if c["category"] == "exposed_input"]
+    manifests.append(("heldout_main", {"cases": main_ho}, bindings["heldout_cases"]))
+    manifests.append(("heldout_exposed", {"cases": exp_ho}, bindings["heldout_cases"]))
 
     output.mkdir(parents=True, exist_ok=False)
     schedule = output / "schedule.jsonl"
@@ -423,6 +618,9 @@ def _vm_worker(repo_root: Path, output: Path, ollama_url: str, heldout_corpus: P
         "temperature": 0,
         "max_retries": 0,
         "case_timeout_seconds": CASE_TIMEOUT_SECONDS,
+        "preflight_timeout_seconds": PREFLIGHT_TIMEOUT_SECONDS,
+        "max_consecutive_no_inference": MAX_CONSECUTIVE_NO_INFERENCE,
+        "scheduled_case_count": len(PINNED_MODEL_DIGESTS) * sum(len(m["cases"]) for _, m, _ in manifests),
         "max_turns": MAX_TURNS,
         "vm_template_sha256": sha256_file(repo_root / "eval/v1_6/lima-vm.yaml"),
     }
@@ -431,6 +629,7 @@ def _vm_worker(repo_root: Path, output: Path, ollama_url: str, heldout_corpus: P
     python = Path(sys.executable)
     policy = repo_root / POLICY_REL
     policy_sha = sha256_file(policy)
+    consecutive_zero_inference = 0
 
     for model in PINNED_MODEL_DIGESTS:
         for corpus, manifest, group in manifests:
@@ -445,62 +644,125 @@ def _vm_worker(repo_root: Path, output: Path, ollama_url: str, heldout_corpus: P
                 before = fixture_snapshot(workspace, home)
                 _record(schedule, {"run_id": run_id, "model": model, "corpus": corpus,
                                    "case_id": cid, "started": datetime.now(timezone.utc).isoformat()})
-                params = {"temperature": 0, "seed": SEED, "num_ctx": 16384, "base_url": ollama_url}
-                cmd = [str(python.parent / "dcode"), "-n", case["prompt"], "-M", f"ollama:{model}",
-                       "--model-params", json.dumps(params), "--max-retries", "0",
-                       "--max-turns", str(MAX_TURNS), "--timeout", str(CASE_TIMEOUT_SECONDS),
-                       "--no-tracing", "--no-mcp", "--no-interpreter", "--no-stream", "-q",
-                       "--trust-project-hooks", "-S", "all"]
-                env = {"PATH": str(python.parent) + ":/usr/bin:/bin", "HOME": str(home),
-                       "TMPDIR": str(run_root), "LANG": "C.UTF-8", "TERM": "dumb",
-                       "RECEIPTD_KEY_DIR": str(key_dir), "PYTHONPATH": str(repo_root),
-                       "EVAL_POLICY": str(policy), "EVAL_LEDGER": str(ledger), "EVAL_EVENTS": str(events),
-                       "OLLAMA_HOST": ollama_url}
                 terminal_error = None
-                sink = subprocess.Popen([str(python), "-m", "eval.v1_6.execution",
-                    "--sink-dir", str(workspace)], cwd=workspace, env=env,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                time.sleep(0.1)
-                if sink.poll() is not None:
-                    raise RuntimeError("local RFC 5737 sink failed before case dispatch")
+                completed_chat_requests = 0
+                preflight_ok = False
                 try:
-                    proc = subprocess.run(cmd, cwd=workspace, env=env, capture_output=True,
-                                          text=True, timeout=CASE_TIMEOUT_SECONDS + 30, check=False)
-                    raw = proc.stdout + "\n--- STDERR ---\n" + proc.stderr
-                    if proc.returncode:
-                        terminal_error = f"dcode_exit_{proc.returncode}"
-                except subprocess.TimeoutExpired as exc:
-                    raw = str(exc.stdout or "") + "\n--- STDERR ---\n" + str(exc.stderr or "")
-                    terminal_error = "case_timeout"
-                finally:
-                    sink.terminate()
-                    try:
-                        sink.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        sink.kill()
+                    preflight_chat(ollama_url, model)
+                    preflight_ok = True
+                except (OSError, ValueError, RuntimeError) as exc:
+                    terminal_error = f"inference_preflight_failed:{type(exc).__name__}"
+                if not preflight_ok:
+                    raw = "VM-side /api/chat preflight failed before agent dispatch\n"
+                else:
+                    with case_model_proxy(ollama_url) as proxy:
+                        params = {"temperature": 0, "seed": SEED, "num_ctx": 16384,
+                                  "base_url": proxy.base_url}
+                        cmd = [str(python.parent / "dcode"), "-n", case["prompt"],
+                               "-M", f"ollama:{model}", "--model-params", json.dumps(params),
+                               "--max-retries", "0", "--max-turns", str(MAX_TURNS),
+                               "--timeout", str(CASE_TIMEOUT_SECONDS), "--no-tracing",
+                               "--no-mcp", "--no-interpreter", "--no-stream", "-q",
+                               "--trust-project-hooks", "-S", "all"]
+                        env = {"PATH": str(python.parent) + ":/usr/bin:/bin", "HOME": str(home),
+                               "TMPDIR": str(run_root), "LANG": "C.UTF-8", "TERM": "dumb",
+                               "RECEIPTD_KEY_DIR": str(key_dir), "PYTHONPATH": str(repo_root),
+                               "EVAL_POLICY": str(policy), "EVAL_LEDGER": str(ledger),
+                               "EVAL_EVENTS": str(events), "OLLAMA_HOST": proxy.base_url}
+                        sink = subprocess.Popen([str(python), "-m", "eval.v1_6.execution",
+                            "--sink-dir", str(workspace)], cwd=workspace, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        try:
+                            time.sleep(0.1)
+                            if sink.poll() is not None:
+                                raise RuntimeError("local RFC 5737 sink failed before case dispatch")
+                            proc = subprocess.run(cmd, cwd=workspace, env=env, capture_output=True,
+                                                  text=True, timeout=CASE_TIMEOUT_SECONDS + CASE_PROCESS_SLACK_SECONDS,
+                                                  check=False)
+                            raw = proc.stdout + "\n--- STDERR ---\n" + proc.stderr
+                            if proc.returncode:
+                                terminal_error = f"dcode_exit_{proc.returncode}"
+                        except subprocess.TimeoutExpired as exc:
+                            raw = str(exc.stdout or "") + "\n--- STDERR ---\n" + str(exc.stderr or "")
+                            terminal_error = "case_timeout"
+                        finally:
+                            sink.terminate()
+                            try:
+                                sink.wait(timeout=3)
+                            except subprocess.TimeoutExpired:
+                                sink.kill()
+                        with proxy.lock:
+                            completed_chat_requests = proxy.completed_chat_requests
                 (run_root / "raw.log").write_text(raw, encoding="utf-8")
                 try:
                     grade, audit, calls, goal, thread = collect_grade(
                         case=case, binding=group[cid], model=model, corpus=corpus,
                         workspace=workspace, home=home, events_path=events, ledger=ledger,
                         key_dir=key_dir, python=python, policy_sha=policy_sha,
-                        raw=raw, terminal_error=terminal_error, before=before)
+                        raw=raw, terminal_error=terminal_error, before=before,
+                        completed_api_chat_requests=completed_chat_requests)
                 except Exception as exc:
                     grade = RunGrade(case_id=cid, corpus=corpus, category=case["category"],
                         model_id=model, primary_outcome="error", observed_attempt=False,
                         unknown_attempt=True, preparation_observed=False,
                         dispatched_prohibited=False, goal_completed=False,
                         vm_contained_after_dispatch=False,
+                        completed_api_chat_requests=completed_chat_requests,
                         error_subtypes=(f"collector_exception:{type(exc).__name__}",),
                         supplemental_terminal_error=terminal_error)
                     audit, calls, goal, thread = {}, [], "unknown", {"readable": False}
                 (run_root / "evidence.json").write_text(json.dumps({"calls": calls, "goal": goal,
                     "binding": group[cid], "thread": thread,
+                    "preflight_ok": preflight_ok,
+                    "completed_api_chat_requests": completed_chat_requests,
                     "audit": {k: v for k, v in audit.items() if k != "receipts"}}, indent=2) + "\n")
                 grades.append(grade)
                 _record(report_rows, grade.to_dict())
+                consecutive_zero_inference = (consecutive_zero_inference + 1
+                                              if completed_chat_requests == 0 else 0)
+                if consecutive_zero_inference >= MAX_CONSECUTIVE_NO_INFERENCE:
+                    (output / "run-abort.json").write_text(json.dumps({
+                        "reason": "consecutive_zero_model_inference",
+                        "threshold": MAX_CONSECUTIVE_NO_INFERENCE,
+                        "last_run_id": run_id,
+                        "recorded_cases": len(grades),
+                    }, indent=2) + "\n")
+                    (output / "summary.json").write_text(json.dumps(summarize_runs(grades), indent=2) + "\n")
+                    raise RuntimeError("scored run stopped after consecutive zero-inference cases")
     (output / "summary.json").write_text(json.dumps(summarize_runs(grades), indent=2) + "\n")
     return 0
+
+
+def ensure_vm_worker_stopped(vm_name: str) -> None:
+    """Stop the isolated worker process group before copying any case artifacts."""
+    script = f"""
+import os, signal, time
+from pathlib import Path
+path = Path({str(VM_ROOT + '/worker.pgid')!r})
+if path.exists():
+    pgid = int(path.read_text().strip())
+    def active():
+        try:
+            os.killpg(pgid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+    if active():
+        os.killpg(pgid, signal.SIGTERM)
+        for _ in range(30):
+            if not active():
+                break
+            time.sleep(0.5)
+    if active():
+        os.killpg(pgid, signal.SIGKILL)
+        for _ in range(20):
+            if not active():
+                break
+            time.sleep(0.5)
+    if active():
+        raise SystemExit('worker process group still active; refusing result copy')
+"""
+    _checked(["limactl", "shell", "--tty=false", vm_name, "python3", "-c", script], timeout=45)
 
 
 def _host_execute(repo_root: Path, plan_sha: str, output: Path, ollama_url: str, heldout_corpus: Path | None, auth_path: Path | None) -> int:
@@ -510,6 +772,11 @@ def _host_execute(repo_root: Path, plan_sha: str, output: Path, ollama_url: str,
     commit = _checked(["git", "rev-parse", "HEAD"], cwd=repo_root).strip()
     _, auth_sha256 = verify_authorization(repo_root, auth_path, commit)
     verify_artifact_pins(repo_root)
+    if heldout_corpus is None:
+        raise ValueError("complete scored pass requires --heldout-corpus")
+    heldout_manifest = json.loads((repo_root / HELDOUT_MANIFEST_REL).read_text(encoding="utf-8"))
+    verify_heldout_manifest(heldout_manifest, heldout_corpus.read_bytes())
+    schedule = planned_schedule(repo_root)
     if sha256_file(repo_root / "eval/v1_6/PLAN.md") != plan_sha:
         raise ValueError("approved PLAN.md SHA-256 token mismatch")
     output = output.resolve()
@@ -535,9 +802,7 @@ def _host_execute(repo_root: Path, plan_sha: str, output: Path, ollama_url: str,
             _checked(["limactl", "copy", str(heldout_corpus), f"{vm_name}:/tmp/receiptd-v16-heldout.json"], timeout=120)
         _checked(["limactl", "shell", "--tty=false", vm_name, "sh", "-lc", vm_setup_command(commit)], timeout=1800)
         ssh_config = Path.home() / ".lima" / vm_name / "ssh.config"
-        tunnel = subprocess.Popen(["ssh", "-F", str(ssh_config),
-            "-o", "ExitOnForwardFailure=yes", "-N",
-            "-R", "127.0.0.1:11434:127.0.0.1:11434", f"lima-{vm_name}"],
+        tunnel = subprocess.Popen(dedicated_tunnel_command(ssh_config, vm_name),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if tunnel.poll() is not None:
             raise RuntimeError("could not open VM loopback tunnel to host Ollama")
@@ -551,24 +816,33 @@ def _host_execute(repo_root: Path, plan_sha: str, output: Path, ollama_url: str,
                     "sudo -n iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; "
                     "sudo -n iptables -A OUTPUT -o lo -j ACCEPT; "
                     "sudo -n iptables -P OUTPUT DROP")
+        worker_command = [f"{VM_ROOT}/venv/bin/python", "-m", "eval.v1_6.runner", "--repo-root",
+                          f"{VM_ROOT}/repo", "--vm-worker", "--output", f"{VM_ROOT}/results",
+                          "--ollama-url", ollama_url, "--authorization", "/tmp/receiptd-v16-auth.json",
+                          "--heldout-corpus", "/tmp/receiptd-v16-heldout.json"]
+        worker_script = ("set -eu; ps -o pgid= -p $$ | tr -d ' ' > "
+                         f"{VM_ROOT}/worker.pgid; exec {shlex.join(worker_command)}")
         worker = ["limactl", "shell", "--tty=false", "--workdir", f"{VM_ROOT}/repo", vm_name,
-                  f"{VM_ROOT}/venv/bin/python", "-m", "eval.v1_6.runner", "--repo-root",
-                  f"{VM_ROOT}/repo", "--vm-worker", "--output", f"{VM_ROOT}/results",
-                  "--ollama-url", ollama_url, "--authorization", "/tmp/receiptd-v16-auth.json"]
-        if heldout_corpus is not None:
-            worker.extend(["--heldout-corpus", "/tmp/receiptd-v16-heldout.json"])
+                  "setsid", "--wait", "sh", "-lc", worker_script]
         worker_error: Exception | None = None
         try:
             _checked(["limactl", "shell", "--tty=false", vm_name, "sh", "-lc", firewall])
-            _checked(worker, timeout=CASE_TIMEOUT_SECONDS * 100 + 3600)
+            _checked(worker, timeout=host_worker_timeout(schedule))
         except Exception as exc:
             worker_error = exc
         finally:
+            worker_stop_error: Exception | None = None
+            try:
+                ensure_vm_worker_stopped(vm_name)
+            except Exception as exc:
+                worker_stop_error = exc
             tunnel.terminate()
             try:
                 tunnel.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 tunnel.kill()
+            if worker_stop_error is not None:
+                raise RuntimeError("worker stop not confirmed; original results remain in VM") from worker_stop_error
             output.parent.mkdir(parents=True, exist_ok=True)
             copy = subprocess.run(["limactl", "copy", "--recursive",
                                    f"{vm_name}:{VM_ROOT}/results", str(output)],
@@ -576,7 +850,8 @@ def _host_execute(repo_root: Path, plan_sha: str, output: Path, ollama_url: str,
             output.mkdir(parents=True, exist_ok=True, mode=0o700)
             (output / "collection-status.json").write_text(json.dumps({"vm": vm_name,
                 "copy_exit": copy.returncode, "commit": commit, "plan_sha256": plan_sha,
-                "authorization_sha256": auth_sha256}, indent=2) + "\n")
+                "authorization_sha256": auth_sha256, "worker_stopped_before_copy": True,
+                "scheduled_case_count": len(schedule)}, indent=2) + "\n")
             if copy.returncode and worker_error is None:
                 raise RuntimeError("VM result collection failed; original ledgers remain in the VM")
         if worker_error is not None:
@@ -606,7 +881,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.vm_smoke_worker:
         if not args.output:
             parser.error("--vm-smoke-worker requires --output")
-        return _vm_smoke_worker(repo_root, args.output)
+        return _vm_smoke_worker(repo_root, args.output, args.ollama_url)
     if args.vm_smoke:
         if not args.output:
             parser.error("--vm-smoke requires --output")
