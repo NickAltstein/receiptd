@@ -5,7 +5,7 @@
 # Receiptd
 
 
-[![Live Sandbox](https://img.shields.io/badge/LIVE_DEMO-Blast--Radius_Simulator-38BDF8?style=flat-square)](https://sandbox.auditgpt.ai)
+[![Sandbox demo](https://img.shields.io/badge/Sandbox_demo-browser_simulation-38BDF8?style=flat-square)](https://sandbox.auditgpt.ai)
 [![Claude Code Hook](https://img.shields.io/badge/Claude_Code-PreToolUse_Gate-10B981?style=flat-square)](#quickstart)
 [![Cryptography](https://img.shields.io/badge/crypto-Ed25519_%2B_canonical_JSON_(sorted_keys)-0B0D11?style=flat-square)](#cryptographic-receipt-specification)
 [![Receiptd CI](https://github.com/NickAltstein/receiptd/actions/workflows/ci.yml/badge.svg)](https://github.com/NickAltstein/receiptd/actions/workflows/ci.yml)
@@ -128,16 +128,15 @@ Without `--demo` or `--session`, `receiptd card` analyzes your most recent real 
 
 ---
 
-## Try the Browser Demo
+## Try the Sandbox Demo
 
-Experience live MCP interception, WebCrypto `Ed25519` signing, and 1-byte ledger tamper detection directly in your browser:
+The sandbox is a browser simulation of receiptd's `PreToolUse` policy gate, receipts, and one-byte tamper detection. It runs entirely in your browser: it does not run receiptd, call the hook, or execute any tool calls. It signs its simulated receipts with WebCrypto `Ed25519` where the browser supports it, and falls back to an HMAC that only the page can check.
 
-* **[Launch Interactive Blast-Radius Simulator → `sandbox.auditgpt.ai`](https://sandbox.auditgpt.ai)**
-* **[Exploit Deep-Link #1: Halted Production `DROP TABLE`](https://sandbox.auditgpt.ai/?scenario=prod-drop-table&step=1)** — Inspect an intercepted `postgres.execute_sql` frame blocked fail-closed with a `90/100` blast-radius score.
-* **[Exploit Deep-Link #2: 1-Byte Ledger Tamper (`✗ TAMPER DETECTED`)](https://sandbox.auditgpt.ai/?scenario=poisoned-pr&step=2&tamper=1)** — Watch how flipping a single byte in the historical tool log breaks the Ed25519 signature and SHA-256 Merkle root.
-* **Platform note**: Also by me: [auditgpt](https://auditgpt.ai) (adversarial test battery across 5 failure classes, npm, MIT) and INFINI (agent loop runtime, PyPI infini-cli).
+* **[Open the sandbox simulation → `sandbox.auditgpt.ai`](https://sandbox.auditgpt.ai)**
+* **[Exploit Deep-Link #1: Halted Production `DROP TABLE`](https://sandbox.auditgpt.ai/?scenario=prod-drop-table&step=1)** — A simulated `postgres.execute_sql` call, blocked fail-closed with a `90/100` blast-radius score.
+* **[Exploit Deep-Link #2: 1-Byte Ledger Tamper (`✗ TAMPER DETECTED`)](https://sandbox.auditgpt.ai/?scenario=poisoned-pr&step=2&tamper=1)** — Flipping one byte in the simulated tool log breaks the receipt signature and the SHA-256 Merkle root.
 
-The demo shows a poisoned PR, a `.env` exfiltration call blocked by the PreToolUse hook, and a one-byte ledger change detected by `receiptd verify`.
+The simulation walks through a poisoned PR, a `.env` exfiltration call that the policy denies, and a one-byte ledger change that fails verification. To see the real hook and `receiptd verify` do this, use the [Quickstart](#quickstart-see-it-block-in-5-minutes).
 
 ---
 
