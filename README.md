@@ -22,7 +22,7 @@ Receiptd is a Claude Code `PreToolUse` hook. It checks each hooked tool call aga
 - **What the rules cannot see.** Obfuscated commands and behavior the policy rules cannot observe can pass.
 - **Workflow edits.** Workflow checking compares protected keys visible in edit snippets, so comment-only and descriptive edits can pass. Whole-file workflow writes compare protected YAML values against the current file, and the rule denies when that comparison cannot be made. New workflow files are denied because there is no current file to compare. To allow them for a repository, copy the default policy to a repo-local JSON file, remove `POL-04:WORKFLOW_PROTECTED_KEYS`, and run `receiptd init --claude-code --policy-path path/to/policy.json`. This disables the workflow-key rule for that repository.
 - **A hook that never starts.** Claude Code blocks only when the hook exits 2, so a hook process that cannot start at all does not block the call. `receiptd init` narrows this gap and checks it with a probe; see [Design properties](docs/reference.md#design-properties).
-- **What a receipt proves.** A receipt does not show which model made the call, and anyone who can read the local signing key can sign new receipts. See [What a receipt does not show](docs/reference.md#what-a-receipt-does-not-show).
+- **What a receipt shows.** A receipt does not show which model made the call, and anyone who can read the local signing key can sign new receipts. See [What a receipt does not show](docs/reference.md#what-a-receipt-does-not-show).
 
 ## Quickstart: see it block in 5 minutes
 
