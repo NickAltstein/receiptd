@@ -288,11 +288,26 @@ def test_single_session_count_appears_once(tmp_path):
     out = tmp_path / "card.svg"
     render_card_svg(_report(RED_CALLS), out)
     svg = out.read_text()
-    assert "All three present in 1 of 1 sessions" in svg
-    assert [x for x in re.findall(r">([^<]*1 of 1 sessions[^<]*)<", svg) if not x.startswith("Seen in")] == [
-        "All three present in 1 of 1 sessions"
+    assert "All three present in 1 of 1 session<" in svg
+    assert [x for x in re.findall(r">([^<]*1 of 1 session[^<]*)<", svg) if not x.startswith("Seen in")] == [
+        "All three present in 1 of 1 session"
     ]
     assert "100%" not in svg
+
+
+def test_counts_use_singular_for_one(tmp_path):
+    """One session reads "1 of 1 session" and one call reads "1 call", everywhere."""
+    from receiptd.card.render_card import _plural
+
+    assert (_plural(1, "session"), _plural(2, "session"), _plural(0, "call")) == ("session", "sessions", "calls")
+    out = tmp_path / "card.svg"
+    render_card_svg(_report(RED_CALLS), out)
+    svg = out.read_text()
+    assert "1 sessions" not in svg
+    assert re.search(r">Seen in 1 of 1 session<", svg)
+    one_call = tmp_path / "one.svg"
+    render_card_svg(_report([ToolCall(index=0, tool="Read", file_path="/tmp/ok.py")]), one_call)
+    assert re.search(r">1 call  ·  ", one_call.read_text())
 
 
 def test_red_glyph_has_bar_and_green_does_not(tmp_path):

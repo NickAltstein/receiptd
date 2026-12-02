@@ -128,6 +128,8 @@ The verdict comes from `report.level`, the same value signed into
   * Inside, right: the call count and date window, "7 calls · Nov 9,
     2026", on the sentence baseline. The session count is not repeated
     there.
+* Counts agree with their nouns: "1 of 1 session", "1 call". The same
+  rule applies to the tiles' "Seen in" line.
 * The 4px top edge is RED for a RED verdict and BORDER otherwise. It marks
   a RED card even when the card is cropped, and it is what
   `test_png_red_only_when_trifecta_present` samples at pixel (10, 2).

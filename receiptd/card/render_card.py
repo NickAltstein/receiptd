@@ -226,6 +226,11 @@ def _example_for_category(report: Report, category: str) -> str:
     return NO_HITS
 
 
+def _plural(n: int, word: str) -> str:
+    """'1 session', '2 sessions': the noun follows the number it counts."""
+    return word if n == 1 else f"{word}s"
+
+
 def _format_pct(pct: float) -> str:
     """Whole percent, never rounding a nonzero share to 0% or a partial one to 100%."""
     if 0 < pct < 1:
@@ -481,10 +486,11 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     word_x = gx + v_cap + 2 * GRID
     word = VERDICT_WORDS[level]
     text(word_x, v_base, word, "bold", "verdict", tone)
-    meta = f"{_total_calls(report):,} calls  ·  {format_date_window(report)}"
+    calls = _total_calls(report)
+    meta = f"{calls:,} {_plural(calls, 'call')}  ·  {format_date_window(report)}"
     meta_w = min(width_of(meta, "regular", "label"), inner_w / 2 - pad)
     text(inner_r - pad, s_base, fit(meta, "regular", "label", meta_w), "regular", "label", DIM, "rs")
-    sentence = f"All three present in {tri_count} of {total_sessions} sessions"
+    sentence = f"All three present in {tri_count} of {total_sessions} {_plural(total_sessions, 'session')}"
     if 0 < tri_count < total_sessions:
         sentence += f" ({_format_pct(tri_pct)})"
     text(gx, s_base, fit(sentence, "regular", "label", inner_w - 2 * pad - meta_w - 3 * GRID),
@@ -520,7 +526,7 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
         unit = "call" if count == 1 else "calls"
         text(tx + num_w + GRID, nb, fit(unit, "regular", "label", tw - num_w - GRID), "regular", "label", DIM)
         seen_n = _session_vector_count(report, category)
-        seen = f"Seen in {seen_n} of {total_sessions} sessions"
+        seen = f"Seen in {seen_n} of {total_sessions} {_plural(total_sessions, 'session')}"
         sb = nb + round(sizes["label"] * 1.75)
         text(tx, sb, fit(seen, "regular", "label", tw), "regular", "label", DIM)
         # Coverage bar only when it carries information: a partial share.
