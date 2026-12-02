@@ -56,7 +56,7 @@ services:
       AUDIO_STT_OPENAI_API_BASE_URL: "${HERMES_URL:-http://host.docker.internal:8686}/v1"
     volumes:
       - webui-data:/app/backend/data
-      - ./assets/birkin-icon.png:/app/public/logo.png:ro
+      - ./assets/receiptd-icon.png:/app/public/logo.png:ro
     expose:
       - "8080"
     extra_hosts:
