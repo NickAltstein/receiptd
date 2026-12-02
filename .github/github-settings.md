@@ -27,7 +27,7 @@ kill-switch
 
 ## Social Preview
 
-Upload `assets/birkin-banner.png` as the social preview image at:
+Upload `assets/receiptd-social.png` (1280x640) as the social preview image at:
 Settings → General → Social preview → Edit
 
 ## Website

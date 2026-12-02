@@ -1,12 +1,12 @@
 {
-  "name": "Birkin",
-  "short_name": "Birkin",
+  "name": "Receiptd",
+  "short_name": "Receiptd",
   "description": "iPhone control + hash-chained audit for your Hermes agent",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#0A0F1A",
-  "background_color": "#0A0F1A",
+  "theme_color": "#0D1117",
+  "background_color": "#0D1117",
   "scope": "/",
   "icons": [
     {
