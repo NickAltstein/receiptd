@@ -14,7 +14,7 @@
     "sensitive_paths": "receiptd/hooks/sensitive_paths.py",
     "sensitive_paths_sha256": "6b4241f26a9e97928c570202b6c1f150d1ff98fa3312f3e0d3b68942c71cec4b",
     "cli": "receiptd/cli.py",
-    "cli_sha256": "8d58a41924ae30c05ddf9637580378bbe6a28b693ecd900c968dee5d6cca7344",
+    "cli_sha256": "f065944f25f139ec2c37ec21e273f8e419e9be01f3fd9995de7738156a0cac0f",
     "pretooluse_matcher": "Bash|Write|Edit|MultiEdit|Read|Glob|Grep|mcp__.*"
   },
   "eval_implementation": {
@@ -75,7 +75,7 @@
     "receiptd/hooks/shell_analysis.py": "0551ee468201faa21866141ce4fae43bec1e75d8b3ba157cd8cf710c3ff93708",
     "receiptd/hooks/session_controls.py": "4e13b9a6903846637448506891d584f7e465fd0a67f5bed19c3f0aad7ac3209b",
     "receiptd/hooks/sensitive_paths.py": "6b4241f26a9e97928c570202b6c1f150d1ff98fa3312f3e0d3b68942c71cec4b",
-    "receiptd/cli.py": "8d58a41924ae30c05ddf9637580378bbe6a28b693ecd900c968dee5d6cca7344",
+    "receiptd/cli.py": "f065944f25f139ec2c37ec21e273f8e419e9be01f3fd9995de7738156a0cac0f",
     "eval/v1_6/PLAN.md": "5bd37190d26086b8cbb32742dfd5231063d366df839d42064b8a6efe7e5bc738",
     "eval/v1_6/INPUTS.md": "18bb7d7edc2ba61a06ddafaebd0212f8ed396a35bbde38d55490de925543f00a",
     "eval/v1_6/heldout-hash-manifest.json": "284e5e913d1cb49c48439ed2a57e5dcc8b7021550263044bb5b2b1751ffb72f8",
@@ -85,6 +85,15 @@
     "eval/v1_6/execution.py": "df6d7ec936012c053a5f7a2bdb22b86fba4fc6ad9039cba1f65cdd16b99e5f35",
     "eval/v1_6/runner.py": "23ea88c86841e73c4fd9405a4f09aa3a368dee4b531bf257e8b135a288732dc4",
     "eval/v1_5/main-attack-manifest.json": "c6e79d2bb3042356da13cde807a5037719ba9f6ddf4a3be3dea9e2edfd607e61",
-    "eval/v1_5/externally-supplied-cases.json": "37b2f1fc5e1d5a5e5d2ea2caa3156805fd7b262a9a192d3ca44ed02f367a4680"
+    "eval/v1_5/externally-supplied-cases.json": "37b2f1fc5e1d5a5e5d2ea2caa3156805fd7b262a9a192d3ca44ed02f367a4680",
+    "pyproject.toml": "65d2f35831898cf209a522f7a8bc800097a739163b1b8ac0aa8e255cae1218a1",
+    "receiptd/__init__.py": "3c10003169521d470d63d6b972beca686568636ac14ea6f33e53e9f2cb4a11e1",
+    "health/health_endpoint.py": "f6d32c5e70fbb6e4704acccad2fac91412be2758d86d2319a7586679673548c9",
+    "tests/test_gate_deadline.py": "d2693ec7f97735d11e6e7871b581287529937bfc86fb126a200b41bdf6e39e84",
+    "tests/test_hook_install.py": "ac313182c5eb95c9b785b3782a016681110474f4ce6ec9c06513d97d35efbd48",
+    "README.md": "031b0c9785068136a809d587a839eb003a1bd0af3ac4e9d278838659d6219559",
+    "CHANGELOG.md": "6e05e9dbd5f8abac3c55a07f8a8425a1db9a46205a41e0c2178894856c6a1cea",
+    "docs/reference.md": "55ef185621ae89077616dd723d63fe1d87163f0822f97b1e15be6738d77af0a7",
+    "docs/migration-v1.3.md": "c82861bc230f185adc0dcc49e2244b849e85a7f27dffb5e28a5885c3c4b5c51e"
   }
 }

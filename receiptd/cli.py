@@ -18,6 +18,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -106,6 +107,11 @@ def version() -> None:
 INIT_LEDGER_PATH = ".receiptd/receipts.jsonl"
 LEGACY_LEDGER_PATH = ".birkin/receipts.jsonl"
 INIT_POLICY_PATH = ".receiptd/pretooluse.policy.json"
+INIT_DEFAULT_POLICY = "v1_6"
+INIT_PACKAGED_POLICIES = {
+    "v1_2": "default_pretooluse.policy.json",
+    "v1_6": "v1_6.policy.json",
+}
 PRETOOLUSE_MATCHER = "Bash|Write|Edit|MultiEdit|Read|Glob|Grep|mcp__.*"
 # Seconds. Must stay above the gate's internal deadline
 # (RECEIPTD_HOOK_DEADLINE_MS, default 5000) so the gate denies before
@@ -241,6 +247,11 @@ def _replace_or_append(entries: list, entry: dict, match) -> str:
 def init(
     claude_code: bool = typer.Option(True, "--claude-code", help="Wire .claude/settings.json PreToolUse hook gate."),
     test_cmd: Optional[str] = typer.Option(None, "--test-cmd", help="Install the Stop hook with this test command."),
+    policy: Optional[str] = typer.Option(
+        None,
+        "--policy",
+        help="Replace the repo-local policy with a packaged version: v1_2 or v1_6.",
+    ),
     policy_path: str = typer.Option(
         INIT_POLICY_PATH,
         "--policy-path",
@@ -250,21 +261,37 @@ def init(
     """Initialize Receiptd runtime hooks and audit structures in the local repository."""
     if test_cmd is not None and not test_cmd.strip():
         raise typer.BadParameter("--test-cmd must contain a command")
+    if policy is not None and policy not in INIT_PACKAGED_POLICIES:
+        raise typer.BadParameter("--policy must be v1_2 or v1_6")
     typer.echo("Initializing Receiptd...")
 
     ledger_path = choose_ledger_path()
     os.makedirs(Path(policy_path).parent, exist_ok=True)
     os.makedirs(Path(ledger_path).parent, exist_ok=True)
 
-    # 1. Write the packaged PreToolUse policy if the project file is missing.
-    # The hook reads this path once and both enforces and hashes those bytes.
-    if not os.path.exists(policy_path):
-        from .hooks.claude_code_gate import default_policy_path
+    # 1. A fresh project gets v1.6. Existing project policy stays byte-identical
+    # unless --policy explicitly selects packaged bytes for an upgrade or opt-out.
+    # The gate's fallback without --policy remains the pinned v1.2 policy.
+    if policy is not None or not os.path.exists(policy_path):
+        from .hooks.claude_code_gate import parse_policy
 
-        policy_bytes = default_policy_path().read_bytes()
-        with open(policy_path, "wb") as f:
-            f.write(policy_bytes)
-        typer.echo(f"  [+] Created default policy: {policy_path}")
+        selected = policy or INIT_DEFAULT_POLICY
+        source = Path(__file__).resolve().parent / "hooks" / INIT_PACKAGED_POLICIES[selected]
+        policy_bytes = source.read_bytes()
+        parse_policy(policy_bytes)
+        target = Path(policy_path)
+        fd, temporary = tempfile.mkstemp(prefix=target.name + ".", dir=target.parent)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(policy_bytes)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        action = "Updated" if policy is not None else "Created"
+        typer.echo(f"  [+] {action} {selected} policy: {policy_path}")
 
     # 2. Wire Claude Code PreToolUse Hook if requested
     if claude_code:

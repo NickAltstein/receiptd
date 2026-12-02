@@ -14,7 +14,7 @@ pip install receiptd && receiptd init --claude-code
 ```
 
 ### 1. PreToolUse Gate: Intercept Actions Before Execution
-Every time Claude Code attempts to run a matched tool, Receiptd evaluates the hook's stdin JSON outside the model before execution. The default rules for high-risk exfiltration, destructive filesystem/DDL commands, and privilege escalation ship as `receiptd/hooks/default_pretooluse.policy.json` (see [What this does not protect against](../README.md#what-this-does-not-protect-against) for the installed matcher and policy scope). The PreToolUse hook loads that file, or `--policy PATH`, from one read and records SHA-256 of those bytes. A missing or invalid policy is fail-closed. `WebFetch` and other non-matching tools stay outside receiptd's hooks.
+Every time Claude Code attempts to run a matched tool, Receiptd evaluates the hook's stdin JSON outside the model before execution. A fresh 1.3.0 `receiptd init` writes `receiptd/hooks/v1_6.policy.json` to the repository-local policy path; existing local policies are preserved unless `--policy` selects packaged bytes. The pinned `receiptd/hooks/default_pretooluse.policy.json` remains the gate's fallback when it is invoked without `--policy PATH`. The PreToolUse hook loads its selected file in one read and records SHA-256 of those bytes. A missing or invalid policy is fail-closed. `WebFetch` and other non-matching tools stay outside receiptd's hooks. See the [migration note](migration-v1.3.md).
 
 ```text
 [RECEIPTD HARD BLOCK] DENY in …

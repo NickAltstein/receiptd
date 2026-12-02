@@ -17,7 +17,7 @@ Receiptd is a Claude Code `PreToolUse` hook. It checks each hooked tool call aga
 
 ## What this does not protect against
 
-- **Hooked is not denied.** PyPI 1.2.0 hooks Bash, Write, Edit, MultiEdit, and `mcp__.*`. Current `main` also hooks Read, Glob, and Grep after a fresh `receiptd init --claude-code` (existing installs must re-run `init`). The installed default policy (`receiptd/hooks/default_pretooluse.policy.json`, POL-01 through POL-08) has no `read_path` or `search_path` rule, so Read of sensitive paths (`.env*`, `.ssh/*`, `.netrc`, `.aws/credentials`, `.config/gcloud/*`, `*.pem`, `id_*`), Glob, and Grep are not denied. POL-09 and POL-18 (plus home-scoped Grep) live in `receiptd/hooks/v1_6.policy.json`, which `receiptd init` does not install.
+- **Hooked is not denied.** PyPI 1.2.0 hooks Bash, Write, Edit, MultiEdit, and `mcp__.*`. The unreleased 1.3.0 source also hooks Read, Glob, and Grep after `receiptd init --claude-code`. Fresh source installs receive `receiptd/hooks/v1_6.policy.json`, including sensitive path rules for Read and Grep. Existing repo-local policies are preserved until explicitly replaced; see the [1.3 migration note](docs/migration-v1.3.md). Calls outside the policy's rules can still be allowed.
 - **Calls outside the hook path.** `WebFetch`, direct subprocesses, tool calls outside Claude Code, and activity that does not reach `PreToolUse` get no check and no receipt.
 - **What the rules cannot see.** Obfuscated commands and behavior the policy rules cannot observe can pass.
 - **Workflow edits.** Workflow checking compares protected keys visible in edit snippets, so comment-only and descriptive edits can pass. Whole-file workflow writes compare protected YAML values against the current file, and the rule denies when that comparison cannot be made. New workflow files are denied because there is no current file to compare. To allow them for a repository, copy the default policy to a repo-local JSON file, remove `POL-04:WORKFLOW_PROTECTED_KEYS`, and run `receiptd init --claude-code --policy-path path/to/policy.json`. This disables the workflow-key rule for that repository.
@@ -68,6 +68,8 @@ Initializing Receiptd...
 
 Receiptd initialization complete.
 ```
+
+This capture is from PyPI 1.2.0. In unreleased 1.3.0 source, a fresh `init` reports `Created v1_6 policy` instead. Existing repositories retain their local policy unless you select one with `--policy`; see the [migration note](docs/migration-v1.3.md).
 
 **3. Optional: make and check a signed Trifecta card.**
 
