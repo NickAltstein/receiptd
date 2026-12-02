@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -26,18 +27,20 @@ REPO_URL = "github.com/NickAltstein/receiptd"
 SUBTITLE_TEXT = "Signed summary of a session's tool-use profile"
 FOOTER_SUMMARY = "Generated locally · Ed25519-signed · offline hash-chain checking"
 
-# Dark theme palette.
-BG = (13, 17, 23)
-PANEL = (22, 27, 34)
-PANEL_ALT = (28, 33, 41)
-BORDER = (48, 54, 61)
-FG = (230, 237, 243)
-DIM = (139, 148, 158)
-RED = (248, 81, 73)
-RED_BG = (45, 22, 26)
-RED_BORDER = (160, 48, 45)
-NEUTRAL_BG = (22, 27, 34)
-ACCENT = (88, 166, 255)
+# Palette: GitHub-dark neutrals, one accent, one saturated verdict colour per card.
+# Contrast ratios against BG are measured in docs/design/card.md.
+BG = (13, 17, 23)  # #0D1117
+BORDER = (48, 54, 61)  # #30363D, hairlines only
+FG = (230, 237, 243)  # #E6EDF3
+DIM = (139, 148, 158)  # #8B949E
+ACCENT = (88, 166, 255)  # #58A6FF, verify command only
+RED = (248, 81, 73)  # #F85149
+AMBER = (210, 153, 34)  # #D29922
+GREEN = (63, 185, 80)  # #3FB950
+
+VERDICT_WORDS = {"RED": "DENY", "YELLOW": "CAUTION", "GREEN": "CLEAR"}
+VERDICT_COLORS = {"RED": RED, "YELLOW": AMBER, "GREEN": GREEN}
+NO_HITS = "No hits in audited sessions"
 
 FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -54,6 +57,8 @@ REGULAR_FONTS = [
     "/System/Library/Fonts/Helvetica.ttc",
 ]
 MONO_FONTS = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
     "/System/Library/Fonts/Menlo.ttc",
@@ -189,7 +194,7 @@ def _example_for_category(report: Report, category: str) -> str:
         key=lambda h: h.index,
     ):
         return f"{hit.tool}: {hit.target}"
-    return "No hits in audited sessions"
+    return NO_HITS
 
 
 def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font, max_width: float) -> str:
@@ -222,118 +227,220 @@ def _resolve_logo_path(logo_path: Path | str | None) -> Path:
     return path
 
 
-def _build_layout_spec(
-    report: Report,
-    width: int,
-    height: int,
-    json_name: str,
-    draw: ImageDraw.ImageDraw,
-) -> dict:
-    """Compute unified layout geometry for 1200x630 and 1080x1080."""
-    is_square = height >= width
-    pad = 48
-    inner_w = width - 2 * pad
+# ---------------------------------------------------------------------------
+# Layout: one list of draw operations feeds both the PNG and the SVG.
+# Spec and rationale: docs/design/card.md.
+# ---------------------------------------------------------------------------
+
+GRID = 8
+BAND_H = 4  # top edge; verdict red only on DENY, neutral otherwise
+
+# Per-composition metrics. Four type sizes per card: verdict, numeral, label, footer.
+COMPOSITIONS = {
+    SOCIAL_SIZE: {
+        "margin": 48, "mark": 40, "gutter": 24,
+        "sizes": {"verdict": 56, "numeral": 40, "label": 18, "footer": 14},
+        "evidence_rows": 0,
+    },
+    SQUARE_SIZE: {
+        "margin": 56, "mark": 48, "gutter": 32,
+        "sizes": {"verdict": 72, "numeral": 48, "label": 20, "footer": 16},
+        "evidence_rows": 8,
+    },
+}
+
+FACES = {"bold": FONTS, "regular": REGULAR_FONTS, "mono": MONO_FONTS}
+SVG_FAMILIES = {
+    "bold": "DejaVu Sans, Liberation Sans, Arial, sans-serif",
+    "regular": "DejaVu Sans, Liberation Sans, Arial, sans-serif",
+    "mono": "DejaVu Sans Mono, Liberation Mono, Menlo, monospace",
+}
+
+
+def _font(face: str, size: int):
+    return _load_font(FACES[face], size)
+
+
+def _cap_height(face: str, size: int) -> int:
+    """Measured height of a capital H, used to align glyph and mark to type."""
+    return -_font(face, size).getbbox("H", anchor="ls")[1]
+
+
+def _composition(width: int, height: int) -> dict:
+    if (width, height) in COMPOSITIONS:
+        return COMPOSITIONS[(width, height)]
+    return COMPOSITIONS[SQUARE_SIZE if height >= width else SOCIAL_SIZE]
+
+
+def _logo_mark(logo_path: Path | str | None, height: int) -> Image.Image:
+    """The shield cropped to its visible pixels and scaled to ``height``."""
+    with Image.open(_resolve_logo_path(logo_path)) as raw:
+        mark = raw.convert("RGBA")
+    box = mark.getchannel("A").getbbox()
+    if box:
+        mark = mark.crop(box)
+    width = max(1, round(mark.width * height / mark.height))
+    return mark.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def _glyph_points(level: str, box: tuple[float, float, float, float]) -> list[tuple[float, float]]:
+    """Verdict glyph geometry: octagon (DENY), triangle (CAUTION). CLEAR is a circle."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if level == "RED":
+        k = 0.2929  # 1 - 1/sqrt(2): regular octagon inscribed in the box
+        return [
+            (x0 + w * k, y0), (x1 - w * k, y0), (x1, y0 + h * k), (x1, y1 - h * k),
+            (x1 - w * k, y1), (x0 + w * k, y1), (x0, y1 - h * k), (x0, y0 + h * k),
+        ]
+    return [(x0 + w / 2, y0), (x1, y1), (x0, y1)]
+
+
+def _glyph_image(level: str, size: int, color) -> Image.Image:
+    """Supersampled glyph so the edges are anti-aliased like the type."""
+    scale = 4
+    big = Image.new("RGBA", (size * scale, size * scale), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    box = (0, 0, size * scale - 1, size * scale - 1)
+    if level == "GREEN":
+        d.ellipse(box, fill=color)
+    else:
+        d.polygon(_glyph_points(level, box), fill=color)
+    return big.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _build_ops(report: Report, width: int, height: int, json_name: str, logo_path=None) -> list[tuple]:
+    """Compute every element of the card as a draw operation.
+
+    ("rect", box, color) | ("text", (x, y), text, face, size_key, color, anchor)
+    | ("glyph", level, box, color) | ("logo", box)
+    Text positions are baselines; anchor is "ls" (left) or "rs" (right).
+    """
+    comp = _composition(width, height)
+    m, sizes, gutter = comp["margin"], comp["sizes"], comp["gutter"]
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    inner_l, inner_r = m, width - m
+    inner_w = inner_r - inner_l
+    level = report.level if report.level in VERDICT_WORDS else "GREEN"
+    tone = VERDICT_COLORS[level]
+    ops: list[tuple] = []
+
+    def fit(text: str, face: str, size_key: str, max_w: float) -> str:
+        return _truncate_to_width(measure, text, _font(face, sizes[size_key]), max_w)
+
+    def width_of(text: str, face: str, size_key: str) -> float:
+        return measure.textlength(text, font=_font(face, sizes[size_key]))
+
+    def text(x, y, value, face, size_key, color, anchor="ls"):
+        ops.append(("text", (x, y), value, face, size_key, color, anchor))
+
+    def hairline(y):
+        ops.append(("rect", (inner_l, y, inner_r, y + 1), BORDER))
+
     tri_count, total_sessions, tri_pct = _trifecta_stats(report)
-    is_risk = tri_count > 0
 
-    # Header geometry
-    logo_h = 38
-    header_y = 40 if not is_square else 48
-    title_font = font_bold(36 if not is_square else 42)
-    subtitle_font = font_regular(18 if not is_square else 20)
-    meta_font = font_mono(15 if not is_square else 17)
+    # Top edge: the only full-bleed colour, and only for DENY.
+    ops.append(("rect", (0, 0, width, BAND_H), RED if level == "RED" else BORDER))
 
-    date_str = format_date_window(report)
-    calls_str = f"{_total_calls(report):,} calls"
-    meta_line = f"{date_str}  ·  {calls_str}"
+    # Header: mark alone, title and subtitle stacked to the mark's height, meta right.
+    mark_h = comp["mark"]
+    mark = _logo_mark(logo_path, mark_h)
+    ops.append(("logo", (inner_l, m, inner_l + mark.width, m + mark_h)))
+    clear = 2 * GRID  # >= label cap height at both sizes (13px / 15px measured)
+    text_x = inner_l + mark.width + clear
+    title_base = m + _cap_height("regular", sizes["label"]) + 3
+    sub_base = m + mark_h - 2
+    meta = f"{format_date_window(report)}  ·  {_total_calls(report):,} calls"
+    meta_w = min(width_of(meta, "regular", "label"), inner_w / 2)
+    text(inner_r, title_base, fit(meta, "regular", "label", meta_w), "regular", "label", DIM, "rs")
+    title_w = inner_r - text_x - meta_w - 2 * GRID
+    text(text_x, title_base, fit("Trifecta Card", "regular", "label", title_w), "regular", "label", FG)
+    text(text_x, sub_base, fit(SUBTITLE_TEXT, "regular", "footer", inner_r - text_x), "regular", "footer", DIM)
 
-    # Verdict banner geometry
-    verdict_y = header_y + (84 if not is_square else 98)
-    verdict_h = 84 if not is_square else 112
-    verdict_title_font = font_bold(24 if not is_square else 28)
-    verdict_rate_font = font_mono(20 if not is_square else 22)
+    # Verdict: glyph + word in the verdict colour, sentence below.
+    v_top = m + mark_h + 5 * GRID
+    v_cap = _cap_height("bold", sizes["verdict"])
+    v_base = v_top + v_cap
+    ops.append(("glyph", level, (inner_l, v_top, inner_l + v_cap, v_base), tone))
+    word_x = inner_l + v_cap + 2 * GRID
+    text(word_x, v_base, VERDICT_WORDS[level], "bold", "verdict", tone)
+    sentence = f"All three present in {tri_count} of {total_sessions} sessions"
+    s_base = v_base + 5 * GRID
+    rate = f"{tri_count} of {total_sessions} sessions, {tri_pct:.1f}%"
+    rate_w = min(width_of(rate, "regular", "label"), inner_w / 3)
+    text(inner_r, s_base, fit(rate, "regular", "label", rate_w), "regular", "label", DIM, "rs")
+    text(inner_l, s_base, fit(sentence, "regular", "label", inner_w - rate_w - 3 * GRID),
+         "regular", "label", FG)
 
-    verdict_text = f"All three present in {tri_count} of {total_sessions} sessions"
-    rate_text = f"{tri_count} of {total_sessions} sessions, {tri_pct:.1f}%"
+    # Footer position is fixed to the bottom margin.
+    repo_base = height - m - 4
+    prov_base = repo_base - 4 * GRID
+    footer_rule = prov_base - 4 * GRID
 
-    # Vector tiles geometry (equal height)
-    tiles_y = verdict_y + verdict_h + (24 if not is_square else 32)
-    footer_h = 74 if not is_square else 88
-    tiles_bottom = height - pad - footer_h
-    tiles_h = tiles_bottom - tiles_y
+    # Stat row: three columns, one hairline above. Without an evidence table the
+    # spare height is split evenly above and below the row, snapped to the grid.
+    rule_y = s_base + 4 * GRID
+    if not comp["evidence_rows"]:
+        spare = footer_rule - (rule_y + 20 * GRID) - 4 * GRID
+        rule_y += max(0, spare // 2 // GRID * GRID)
+    hairline(rule_y)
+    col_w = (inner_w - 2 * gutter) / 3
+    label_base = rule_y + 5 * GRID
+    num_base = label_base + 7 * GRID
+    seen_base = num_base + 4 * GRID
+    ex_base = seen_base + 4 * GRID
+    for i, category in enumerate(CATEGORIES):
+        x = round(inner_l + i * (col_w + gutter))
+        text(x, label_base, fit(CATEGORY_LABELS[category], "regular", "label", col_w), "regular", "label", DIM)
+        count = report.counts.get(category, 0)
+        numeral = f"{count:,}"
+        unit = " call" if count == 1 else " calls"
+        num_w = width_of(numeral, "bold", "numeral")
+        text(x, num_base, numeral, "bold", "numeral", FG)
+        text(x + num_w, num_base, fit(unit, "regular", "label", col_w - num_w), "regular", "label", DIM)
+        seen = f"Seen in {_session_vector_count(report, category)} of {total_sessions} sessions"
+        text(x, seen_base, fit(seen, "regular", "footer", col_w), "regular", "footer", DIM)
+        example = _example_for_category(report, category)
+        if example == NO_HITS:
+            example = "No hits"
+        face = "regular" if example == "No hits" else "mono"
+        text(x, ex_base, fit(example, face, "footer", col_w), face, "footer", FG if face == "mono" else DIM)
 
-    gap = 18
-    tile_w = (inner_w - 2 * gap) // 3
-    tile_label_font = font_bold(18 if not is_square else 20)
-    tile_num_font = font_mono(48 if not is_square else 64)
-    tile_sub_font = font_regular(15 if not is_square else 17)
-    tile_ex_font = font_regular(14 if not is_square else 16)
+    # Footer: provenance line, then repo line, one hairline above.
+    hairline(footer_rule)
+    command = f"receiptd verify-card {json_name}"
+    cmd_w = min(width_of(command, "mono", "footer"), inner_w / 2)
+    text(inner_r, prov_base, fit(command, "mono", "footer", cmd_w), "mono", "footer", ACCENT, "rs")
+    text(inner_l, prov_base, fit(FOOTER_SUMMARY, "regular", "footer", inner_w - cmd_w - 3 * GRID),
+         "regular", "footer", DIM)
+    text(inner_l, repo_base, fit(REPO_URL, "regular", "footer", inner_w), "regular", "footer", DIM)
 
-    tiles = []
-    for idx, category in enumerate(CATEGORIES):
-        x0 = pad + idx * (tile_w + gap)
-        x1 = x0 + tile_w
-        n_sess = _session_vector_count(report, category)
-        ex_raw = _example_for_category(report, category)
-        ex_text = _truncate_to_width(draw, ex_raw, tile_ex_font, tile_w - 40)
-        tiles.append(
-            {
-                "category": category,
-                "label": CATEGORY_LABELS[category],
-                "x0": x0,
-                "y0": tiles_y,
-                "x1": x1,
-                "y1": tiles_y + tiles_h,
-                "count_text": str(n_sess),
-                "sub_text": f"Seen in {n_sess} of {total_sessions} sessions",
-                "example_text": ex_text,
-            }
-        )
-
-    # Footer geometry (two lines so nothing clips at either width)
-    footer_y1 = height - pad - 44
-    footer_y2 = height - pad - 18
-    footer_font = font_regular(14 if not is_square else 15)
-    footer_mono_font = font_mono(13 if not is_square else 14)
-
-    footer_left_top = _truncate_to_width(draw, FOOTER_SUMMARY, footer_font, inner_w)
-    verify_cmd = f"receiptd verify-card {json_name}"
-    repo_text = REPO_URL
-    # Ensure repo_text + verify_cmd never collide or clip
-    max_verify_w = inner_w - draw.textlength(repo_text, font=footer_mono_font) - 24
-    verify_cmd = _truncate_to_width(draw, verify_cmd, footer_mono_font, max_verify_w)
-
-    return {
-        "width": width,
-        "height": height,
-        "pad": pad,
-        "is_risk": is_risk,
-        "is_square": is_square,
-        "logo_h": logo_h,
-        "header_y": header_y,
-        "title_font": title_font,
-        "subtitle_font": subtitle_font,
-        "meta_font": meta_font,
-        "meta_line": meta_line,
-        "verdict_y": verdict_y,
-        "verdict_h": verdict_h,
-        "verdict_title_font": verdict_title_font,
-        "verdict_rate_font": verdict_rate_font,
-        "verdict_text": verdict_text,
-        "rate_text": rate_text,
-        "tile_label_font": tile_label_font,
-        "tile_num_font": tile_num_font,
-        "tile_sub_font": tile_sub_font,
-        "tile_ex_font": tile_ex_font,
-        "tiles": tiles,
-        "footer_y1": footer_y1,
-        "footer_y2": footer_y2,
-        "footer_font": footer_font,
-        "footer_mono_font": footer_mono_font,
-        "footer_left_top": footer_left_top,
-        "repo_text": repo_text,
-        "verify_cmd": verify_cmd,
-    }
+    # Square only: the extra height becomes an evidence table.
+    rows = comp["evidence_rows"]
+    if rows:
+        e_rule = ex_base + 5 * GRID
+        hairline(e_rule)
+        head_base = e_rule + 5 * GRID
+        text(inner_l, head_base, "Evidence", "regular", "label", DIM)
+        shown = report.top_evidence(rows)
+        if shown:
+            text(inner_r, head_base, f"{len(shown)} of {len(report.hits)}", "regular", "label", DIM, "rs")
+        row_base = head_base + 6 * GRID
+        cat_w = width_of("UNTRUSTED", "mono", "footer") + 3 * GRID
+        tool_w = width_of("WebFetch", "mono", "footer") + 3 * GRID
+        idx_w = width_of("#0000", "mono", "footer")
+        if not shown:
+            text(inner_l, row_base, NO_HITS, "regular", "footer", DIM)
+        for hit in shown:
+            if row_base > footer_rule - 3 * GRID:
+                break
+            text(inner_l, row_base, hit.category, "mono", "footer", DIM)
+            text(inner_l + cat_w, row_base, fit(hit.tool, "mono", "footer", tool_w - 2 * GRID), "mono", "footer", FG)
+            target_w = inner_w - cat_w - tool_w - idx_w - 3 * GRID
+            text(inner_l + cat_w + tool_w, row_base, fit(hit.target, "mono", "footer", target_w), "mono", "footer", FG)
+            text(inner_r, row_base, f"#{hit.index}", "mono", "footer", DIM, "rs")
+            row_base += 5 * GRID
+    return ops
 
 
 def render_card_png(
@@ -342,103 +449,47 @@ def render_card_png(
     *,
     size: tuple[int, int] = SOCIAL_SIZE,
     logo_path: Path | str | None = None,
+    json_name: str | None = None,
 ) -> list[tuple[str, tuple[int, int, int, int]]]:
-    """Render card PNG at `size` (1200x630 or 1080x1080) and return drawn text bounds."""
+    """Render a card PNG and return every drawn text with its measured bounds.
+
+    ``json_name`` is the signed record the verify command names; it defaults to
+    the PNG's own stem.
+    """
+    path = Path(path)
     width, height = size
-    resolved_logo = _resolve_logo_path(logo_path)
-    image = Image.new("RGB", (width, height), BG)
-    draw = ImageDraw.Draw(image)
-    json_name = Path(path).with_suffix(".json").name
-    spec = _build_layout_spec(report, width, height, json_name, draw)
-
+    sizes = _composition(width, height)["sizes"]
+    img = Image.new("RGB", (width, height), BG)
+    draw = ImageDraw.Draw(img)
     bounds: list[tuple[str, tuple[int, int, int, int]]] = []
-
-    def _draw_text(xy: tuple[float, float], text: str, font, fill) -> None:
-        bbox = draw.textbbox(xy, text, font=font)
-        draw.text(xy, text, font=font, fill=fill)
-        bounds.append((text, bbox))
-
-    # Top accent bar: red only for risk, neutral border otherwise.
-    top_bar_color = RED if spec["is_risk"] else BORDER
-    draw.rectangle([0, 0, width, 6], fill=top_bar_color)
-
-    # Logo (top-left beside title)
-    with Image.open(resolved_logo) as raw_logo:
-        logo_rgba = raw_logo.convert("RGBA")
-        aspect = logo_rgba.width / logo_rgba.height
-        logo_w = max(1, round(spec["logo_h"] * aspect))
-        resized_logo = logo_rgba.resize((logo_w, spec["logo_h"]), Image.Resampling.LANCZOS)
-        image.paste(resized_logo, (spec["pad"], spec["header_y"] + 2), resized_logo)
-
-    title_x = spec["pad"] + logo_w + 16
-    _draw_text((title_x, spec["header_y"]), "Trifecta Card", spec["title_font"], FG)
-    _draw_text((title_x, spec["header_y"] + 46), SUBTITLE_TEXT, spec["subtitle_font"], DIM)
-
-    # Top-right date window + call count (if room beside title, else below)
-    meta_w = draw.textlength(spec["meta_line"], font=spec["meta_font"])
-    meta_x = width - spec["pad"] - meta_w
-    _draw_text((meta_x, spec["header_y"] + 10), spec["meta_line"], spec["meta_font"], DIM)
-
-    # Verdict banner
-    vx0, vy0 = spec["pad"], spec["verdict_y"]
-    vx1, vy1 = width - spec["pad"], spec["verdict_y"] + spec["verdict_h"]
-    v_fill = RED_BG if spec["is_risk"] else NEUTRAL_BG
-    v_border = RED_BORDER if spec["is_risk"] else BORDER
-    v_fg = RED if spec["is_risk"] else FG
-    draw.rounded_rectangle([vx0, vy0, vx1, vy1], radius=12, fill=v_fill, outline=v_border, width=2)
-
-    if spec["is_square"]:
-        _draw_text((vx0 + 24, vy0 + 18), spec["verdict_text"], spec["verdict_title_font"], v_fg)
-        _draw_text((vx0 + 24, vy0 + 60), spec["rate_text"], spec["verdict_rate_font"], FG)
-    else:
-        _draw_text((vx0 + 24, vy0 + 26), spec["verdict_text"], spec["verdict_title_font"], v_fg)
-        rate_w = draw.textlength(spec["rate_text"], font=spec["verdict_rate_font"])
-        _draw_text(
-            (vx1 - 24 - rate_w, vy0 + 29),
-            spec["rate_text"],
-            spec["verdict_rate_font"],
-            FG,
-        )
-
-    # Three equal-height vector tiles (neutral styling; red reserved for risk banner)
-    for tile in spec["tiles"]:
-        tx0, ty0, tx1, ty1 = tile["x0"], tile["y0"], tile["x1"], tile["y1"]
-        draw.rounded_rectangle(
-            [tx0, ty0, tx1, ty1], radius=12, fill=PANEL, outline=BORDER, width=1
-        )
-        _draw_text((tx0 + 20, ty0 + 20), tile["label"], spec["tile_label_font"], FG)
-        num_y = ty0 + (62 if not spec["is_square"] else 76)
-        _draw_text((tx0 + 20, num_y), tile["count_text"], spec["tile_num_font"], FG)
-        sub_y = num_y + (66 if not spec["is_square"] else 84)
-        _draw_text((tx0 + 20, sub_y), tile["sub_text"], spec["tile_sub_font"], DIM)
-
-        # Dedicated non-wrapping example bar at bottom of tile
-        ex_box_y0 = ty1 - 50
-        draw.rounded_rectangle(
-            [tx0 + 14, ex_box_y0, tx1 - 14, ty1 - 14],
-            radius=8,
-            fill=PANEL_ALT,
-        )
-        _draw_text((tx0 + 22, ex_box_y0 + 10), tile["example_text"], spec["tile_ex_font"], DIM)
-
-    # Footer
-    _draw_text((spec["pad"], spec["footer_y1"]), spec["footer_left_top"], spec["footer_font"], DIM)
-    _draw_text((spec["pad"], spec["footer_y2"]), spec["repo_text"], spec["footer_mono_font"], DIM)
-    verify_w = draw.textlength(spec["verify_cmd"], font=spec["footer_mono_font"])
-    _draw_text(
-        (width - spec["pad"] - verify_w, spec["footer_y2"]),
-        spec["verify_cmd"],
-        spec["footer_mono_font"],
-        ACCENT,
-    )
-
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    image.save(str(path), format="PNG")
+    json_name = json_name or path.with_suffix(".json").name
+    for op in _build_ops(report, width, height, json_name, logo_path):
+        kind = op[0]
+        if kind == "rect":
+            x0, y0, x1, y1 = op[1]
+            draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=op[2])
+        elif kind == "text":
+            _, (x, y), value, face, size_key, color, anchor = op
+            if not value:
+                continue
+            font = _font(face, sizes[size_key])
+            draw.text((x, y), value, font=font, fill=color, anchor=anchor)
+            bounds.append((value, draw.textbbox((x, y), value, font=font, anchor=anchor)))
+        elif kind == "glyph":
+            _, level, (x0, y0, x1, y1), color = op
+            glyph = _glyph_image(level, int(x1 - x0), color)
+            img.paste(glyph, (int(x0), int(y0)), glyph)
+        elif kind == "logo":
+            x0, y0, x1, y1 = op[1]
+            mark = _logo_mark(logo_path, y1 - y0)
+            img.paste(mark, (x0, y0), mark)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, "PNG")
     return bounds
 
 
 # ---------------------------------------------------------------------------
-# SVG companion (same layout template)
+# SVG companion (same draw operations)
 # ---------------------------------------------------------------------------
 
 
@@ -458,129 +509,52 @@ def render_card_svg(
     size: tuple[int, int] = SOCIAL_SIZE,
     logo_path: Path | str | None = None,
 ) -> None:
+    """Render the SVG from the same draw operations as the PNG; text stays text."""
+    path = Path(path)
     width, height = size
-    resolved_logo = _resolve_logo_path(logo_path)
-    probe = ImageDraw.Draw(Image.new("RGB", (width, height), BG))
-    json_name = Path(path).with_suffix(".json").name
-    spec = _build_layout_spec(report, width, height, json_name, probe)
-
-    with Image.open(resolved_logo) as raw_logo:
-        logo_w = max(1, round(spec["logo_h"] * (raw_logo.width / raw_logo.height)))
-    logo_b64 = base64.b64encode(resolved_logo.read_bytes()).decode("ascii")
-
-    sans = "DejaVu Sans, Liberation Sans, Arial, sans-serif"
-    mono = "DejaVu Sans Mono, Liberation Mono, Menlo, monospace"
-    top_bar = _hex(RED if spec["is_risk"] else BORDER)
-
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}">',
+    sizes = _composition(width, height)["sizes"]
+    json_name = path.with_suffix(".json").name
+    out = [
+        (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+         f'viewBox="0 0 {width} {height}">'),
         f'<rect width="{width}" height="{height}" fill="{_hex(BG)}"/>',
-        f'<rect x="0" y="0" width="{width}" height="6" fill="{top_bar}"/>',
-        f'<image x="{spec["pad"]}" y="{spec["header_y"] + 2}" width="{logo_w}" '
-        f'height="{spec["logo_h"]}" href="data:image/png;base64,{logo_b64}"/>',
     ]
-
-    title_x = spec["pad"] + logo_w + 16
-    parts.append(
-        f'<text x="{title_x}" y="{spec["header_y"] + 34}" font-family="{sans}" '
-        f'font-size="{36 if not spec["is_square"] else 42}" font-weight="bold" fill="{_hex(FG)}">'
-        f"Trifecta Card</text>"
-    )
-    parts.append(
-        f'<text x="{title_x}" y="{spec["header_y"] + 64}" font-family="{sans}" '
-        f'font-size="{18 if not spec["is_square"] else 20}" fill="{_hex(DIM)}">'
-        f"{_svg_escape(SUBTITLE_TEXT)}</text>"
-    )
-    parts.append(
-        f'<text x="{width - spec["pad"]}" y="{spec["header_y"] + 24}" text-anchor="end" '
-        f'font-family="{mono}" font-size="{15 if not spec["is_square"] else 17}" fill="{_hex(DIM)}">'
-        f"{_svg_escape(spec['meta_line'])}</text>"
-    )
-
-    vx0, vy0 = spec["pad"], spec["verdict_y"]
-    vw = width - 2 * spec["pad"]
-    v_fill = _hex(RED_BG if spec["is_risk"] else NEUTRAL_BG)
-    v_border = _hex(RED_BORDER if spec["is_risk"] else BORDER)
-    v_fg = _hex(RED if spec["is_risk"] else FG)
-    parts.append(
-        f'<rect x="{vx0}" y="{vy0}" width="{vw}" height="{spec["verdict_h"]}" rx="12" '
-        f'fill="{v_fill}" stroke="{v_border}" stroke-width="2"/>'
-    )
-    if spec["is_square"]:
-        parts.append(
-            f'<text x="{vx0 + 24}" y="{vy0 + 44}" font-family="{sans}" font-size="28" '
-            f'font-weight="bold" fill="{v_fg}">{_svg_escape(spec["verdict_text"])}</text>'
-        )
-        parts.append(
-            f'<text x="{vx0 + 24}" y="{vy0 + 82}" font-family="{mono}" font-size="22" '
-            f'fill="{_hex(FG)}">{_svg_escape(spec["rate_text"])}</text>'
-        )
-    else:
-        parts.append(
-            f'<text x="{vx0 + 24}" y="{vy0 + 50}" font-family="{sans}" font-size="24" '
-            f'font-weight="bold" fill="{v_fg}">{_svg_escape(spec["verdict_text"])}</text>'
-        )
-        parts.append(
-            f'<text x="{width - spec["pad"] - 24}" y="{vy0 + 49}" text-anchor="end" '
-            f'font-family="{mono}" font-size="20" fill="{_hex(FG)}">'
-            f"{_svg_escape(spec['rate_text'])}</text>"
-        )
-
-    for tile in spec["tiles"]:
-        tx0, ty0, tx1, ty1 = tile["x0"], tile["y0"], tile["x1"], tile["y1"]
-        tw, th = tx1 - tx0, ty1 - ty0
-        parts.append(
-            f'<rect x="{tx0}" y="{ty0}" width="{tw}" height="{th}" rx="12" '
-            f'fill="{_hex(PANEL)}" stroke="{_hex(BORDER)}" stroke-width="1"/>'
-        )
-        parts.append(
-            f'<text x="{tx0 + 20}" y="{ty0 + 38}" font-family="{sans}" '
-            f'font-size="{18 if not spec["is_square"] else 20}" font-weight="bold" '
-            f'fill="{_hex(FG)}">{_svg_escape(tile["label"])}</text>'
-        )
-        num_y = ty0 + (108 if not spec["is_square"] else 136)
-        parts.append(
-            f'<text x="{tx0 + 20}" y="{num_y}" font-family="{mono}" '
-            f'font-size="{48 if not spec["is_square"] else 64}" font-weight="bold" '
-            f'fill="{_hex(FG)}">{_svg_escape(tile["count_text"])}</text>'
-        )
-        sub_y = num_y + (28 if not spec["is_square"] else 34)
-        parts.append(
-            f'<text x="{tx0 + 20}" y="{sub_y}" font-family="{sans}" '
-            f'font-size="{15 if not spec["is_square"] else 17}" fill="{_hex(DIM)}">'
-            f"{_svg_escape(tile['sub_text'])}</text>"
-        )
-        ex_box_y0 = ty1 - 50
-        parts.append(
-            f'<rect x="{tx0 + 14}" y="{ex_box_y0}" width="{tw - 28}" height="36" rx="8" '
-            f'fill="{_hex(PANEL_ALT)}"/>'
-        )
-        parts.append(
-            f'<text x="{tx0 + 22}" y="{ex_box_y0 + 23}" font-family="{sans}" '
-            f'font-size="{14 if not spec["is_square"] else 16}" fill="{_hex(DIM)}">'
-            f"{_svg_escape(tile['example_text'])}</text>"
-        )
-
-    parts.append(
-        f'<text x="{spec["pad"]}" y="{spec["footer_y1"] + 14}" font-family="{sans}" '
-        f'font-size="{14 if not spec["is_square"] else 15}" fill="{_hex(DIM)}">'
-        f"{_svg_escape(spec['footer_left_top'])}</text>"
-    )
-    parts.append(
-        f'<text x="{spec["pad"]}" y="{spec["footer_y2"] + 13}" font-family="{mono}" '
-        f'font-size="{13 if not spec["is_square"] else 14}" fill="{_hex(DIM)}">'
-        f"{_svg_escape(spec['repo_text'])}</text>"
-    )
-    parts.append(
-        f'<text x="{width - spec["pad"]}" y="{spec["footer_y2"] + 13}" text-anchor="end" '
-        f'font-family="{mono}" font-size="{13 if not spec["is_square"] else 14}" '
-        f'fill="{_hex(ACCENT)}">{_svg_escape(spec["verify_cmd"])}</text>'
-    )
-    parts.append("</svg>")
-
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text("\n".join(parts) + "\n", encoding="utf-8")
+    for op in _build_ops(report, width, height, json_name, logo_path):
+        kind = op[0]
+        if kind == "rect":
+            x0, y0, x1, y1 = op[1]
+            out.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="{_hex(op[2])}"/>')
+        elif kind == "text":
+            _, (x, y), value, face, size_key, color, anchor = op
+            if not value:
+                continue
+            weight = ' font-weight="bold"' if face == "bold" else ""
+            end = ' text-anchor="end"' if anchor == "rs" else ""
+            out.append(
+                f'<text x="{x}" y="{y}" font-family="{SVG_FAMILIES[face]}" '
+                f'font-size="{sizes[size_key]}"{weight}{end} fill="{_hex(color)}" '
+                f'xml:space="preserve">{_svg_escape(value)}</text>'
+            )
+        elif kind == "glyph":
+            _, level, (x0, y0, x1, y1), color = op
+            if level == "GREEN":
+                r = (x1 - x0) / 2
+                out.append(f'<circle cx="{x0 + r:g}" cy="{y0 + r:g}" r="{r:g}" fill="{_hex(color)}"/>')
+            else:
+                pts = " ".join(f"{px:.2f},{py:.2f}" for px, py in _glyph_points(level, (x0, y0, x1, y1)))
+                out.append(f'<polygon points="{pts}" fill="{_hex(color)}"/>')
+        elif kind == "logo":
+            x0, y0, x1, y1 = op[1]
+            buf = io.BytesIO()
+            _logo_mark(logo_path, y1 - y0).save(buf, "PNG")
+            data = base64.b64encode(buf.getvalue()).decode("ascii")
+            out.append(
+                f'<image x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" '
+                f'href="data:image/png;base64,{data}"/>'
+            )
+    out.append("</svg>")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 def render_card_files(
@@ -597,7 +571,7 @@ def render_card_files(
     out_svg = out_png.with_suffix(".svg")
     out_json = out_png.with_suffix(".json")
     render_card_png(report, out_png, size=SOCIAL_SIZE, logo_path=logo_path)
-    render_card_png(report, out_square, size=SQUARE_SIZE, logo_path=logo_path)
+    render_card_png(report, out_square, size=SQUARE_SIZE, logo_path=logo_path, json_name=out_json.name)
     render_card_svg(report, out_svg, size=SOCIAL_SIZE, logo_path=logo_path)
     from receiptd.card.signing import write_signed_card
 
