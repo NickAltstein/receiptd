@@ -1,6 +1,6 @@
 # Show HN: Birkin — iPhone-controlled Hermes agent with hash-chained audit log and tamper detection
 
-[Link to GitHub: https://github.com/NickAiNYC/Birkin]
+[Link to GitHub: https://github.com/NickAltstein/receiptd]
 
 I was worried my local AI agent would go rogue. So I built Birkin—a governance layer for Hermes with three features that aren't available anywhere else:
 

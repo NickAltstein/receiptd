@@ -1,6 +1,6 @@
 # GitHub Repository Settings
 
-Manual settings to apply at https://github.com/NickAiNYC/Birkin/settings
+Manual settings to apply at https://github.com/NickAltstein/receiptd/settings
 
 ## Repository Description
 
@@ -10,7 +10,7 @@ Local-first governance framework for AI agents. Tamper-evident audit logs, pre-e
 
 ## Topics
 
-Set these at https://github.com/NickAiNYC/Birkin/topics (Edit button on repo homepage):
+Set these at https://github.com/NickAltstein/receiptd/topics (Edit button on repo homepage):
 
 ```
 agent-governance
@@ -33,5 +33,5 @@ Settings → General → Social preview → Edit
 ## Website
 
 ```
-https://github.com/NickAiNYC/Birkin
+https://github.com/NickAltstein/receiptd
 ```
