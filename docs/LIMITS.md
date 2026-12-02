@@ -1,6 +1,6 @@
 # Limits and bypasses
 
-This table describes the tested v1.6 Claude Code policy and the trust boundaries in [THREAT_MODEL.md](../THREAT_MODEL.md). A denial is a policy decision on a hooked tool call; it does not prove that every agent action was observed. The threat model's opening hook list predates v1.6: the current matcher also includes `Read`, `Glob`, and `Grep`, as tested below.
+This table describes the tested v1.6 Claude Code policy planned for 1.3.0, not yet released, and the trust boundaries in [THREAT_MODEL.md](../THREAT_MODEL.md). A denial is a policy decision on a hooked tool call; it does not prove that every agent action was observed. The threat model's opening hook list predates v1.6: the matcher in this source tree also includes `Read`, `Glob`, and `Grep`, as tested below.
 
 | Bypass or boundary | Status | Test or policy rule | What to do instead |
 | --- | --- | --- | --- |
