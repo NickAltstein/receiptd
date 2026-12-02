@@ -32,7 +32,7 @@ The DB replacement attack is the one I'm most worried about. The Tier 1 roadmap 
 
 **Demo** (asciinema): [LINK]
 
-**GitHub**: https://github.com/NickAiNYC/Birkin
+**GitHub**: https://github.com/NickAltstein/receiptd
 
 **Not crypto**: I'm aware there's a "Hermes" crypto project. This is completely unrelated — no tokens, no DAO, no blockchain. Just agentic AI security tooling.
 
