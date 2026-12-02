@@ -1,11 +1,15 @@
 """Offline HTML view of a hook ledger."""
 
+import base64
 import json
 import re
 from html import escape
+from pathlib import Path
 
 from .crypto import get_pubkey_id
 from .models import AgentIdentity
+
+LOGO_PATH = Path(__file__).resolve().parent / "card" / "assets" / "logo.png"
 
 IDENTIFIER = re.compile(r"[A-Za-z0-9_:-]{1,128}")
 HEX = re.compile(r"[a-fA-F0-9]{64}")
@@ -44,6 +48,17 @@ def _identity_block(rows):
             f'signer <code>{_field(signer, HEX)}</code></p>'
         )
     return "".join(blocks.values())
+
+
+def _logo_img() -> str:
+    """Inline the packaged logo so the page stays a single offline file."""
+    try:
+        data = LOGO_PATH.read_bytes()
+    except OSError:
+        return ""
+    encoded = base64.b64encode(data).decode("ascii")
+    return (f'<img class="logo" src="data:image/png;base64,{encoded}" '
+            'alt="Receiptd" width="40" height="40">')
 
 
 def render_graph(snapshot: str, passed: bool, failure: int | None, show_args: bool) -> str:
@@ -109,7 +124,7 @@ def render_graph(snapshot: str, passed: bool, failure: int | None, show_args: bo
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <title>receiptd session</title>
 <style>
 :root {{ color-scheme: light dark; font: 16px system-ui, sans-serif; }}
@@ -122,8 +137,11 @@ h2 {{ margin: 0; font-size: 1.15rem; }}
 p, code, pre {{ overflow-wrap: anywhere; }}
 pre {{ white-space: pre-wrap; }}
 summary {{ cursor: pointer; }}
+.brand {{ display: flex; align-items: center; gap: .75rem; }}
+.brand h1 {{ margin: .4rem 0; }}
+.logo {{ background: #0b0d11; border-radius: .5rem; padding: .25rem; flex: none; }}
 </style></head><body>
-<header><h1>receiptd session</h1>
+<header><div class="brand">{_logo_img()}<h1>receiptd session</h1></div>
 <p>Session ID: {_summary(rows, "session_id", IDENTIFIER)}</p>
 <p>Policy name: {_summary(rows, "policy_name", IDENTIFIER)}</p>
 <p>Policy hash: <code>{_summary(rows, "policy_sha256", HEX)}</code></p>
