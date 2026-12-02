@@ -16,6 +16,7 @@ from typing import Iterable
 from PIL import Image, ImageDraw, ImageFont
 
 from receiptd.card.models import CATEGORIES, Report
+from receiptd.card.render_terminal import LEVEL_TITLE
 
 WIDTH, HEIGHT = 1200, 630
 SOCIAL_SIZE = (1200, 630)
@@ -38,7 +39,9 @@ RED = (248, 81, 73)  # #F85149
 AMBER = (210, 153, 34)  # #D29922
 GREEN = (63, 185, 80)  # #3FB950
 
-VERDICT_WORDS = {"RED": "DENY", "YELLOW": "CAUTION", "GREEN": "CLEAR"}
+# Same words as the terminal renderer (documented in docs/reference.md), so the
+# card and the terminal never disagree on a verdict.
+VERDICT_WORDS = dict(LEVEL_TITLE)
 VERDICT_COLORS = {"RED": RED, "YELLOW": AMBER, "GREEN": GREEN}
 NO_HITS = "No hits in audited sessions"
 
@@ -353,8 +356,11 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     meta = f"{format_date_window(report)}  ·  {_total_calls(report):,} calls"
     meta_w = min(width_of(meta, "regular", "label"), inner_w / 2)
     text(inner_r, title_base, fit(meta, "regular", "label", meta_w), "regular", "label", DIM, "rs")
-    title_w = inner_r - text_x - meta_w - 2 * GRID
-    text(text_x, title_base, fit("Trifecta Card", "regular", "label", title_w), "regular", "label", FG)
+    # Lockup: mark + "receiptd" wordmark; the title follows after one cap height.
+    text(text_x, title_base, "receiptd", "bold", "label", FG)
+    title_x = text_x + width_of("receiptd", "bold", "label") + _cap_height("regular", sizes["label"])
+    title_w = inner_r - title_x - meta_w - 2 * GRID
+    text(title_x, title_base, fit("Trifecta Card", "regular", "label", title_w), "regular", "label", DIM)
     text(text_x, sub_base, fit(SUBTITLE_TEXT, "regular", "footer", inner_r - text_x), "regular", "footer", DIM)
 
     # Verdict: glyph + word in the verdict colour, sentence below.

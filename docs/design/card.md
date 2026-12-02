@@ -57,9 +57,9 @@ the field (#0D1117), computed from sRGB relative luminance.
 | FG     | #E6EDF3 | primary text, numerals, evidence      | 16.02:1        |
 | DIM    | #8B949E | labels, secondary text, footer        | 6.15:1         |
 | ACCENT | #58A6FF | verify command only                   | 7.49:1         |
-| RED    | #F85149 | DENY verdict and its top edge         | 5.65:1         |
-| AMBER  | #D29922 | CAUTION verdict                       | 7.50:1         |
-| GREEN  | #3FB950 | CLEAR verdict                         | 7.45:1         |
+| RED    | #F85149 | RED verdict and its top edge          | 5.65:1         |
+| AMBER  | #D29922 | YELLOW verdict                        | 7.50:1         |
+| GREEN  | #3FB950 | GREEN verdict                         | 7.45:1         |
 
 All text clears 4.5:1, including the 14px footer. The verdict word is large
 text, so its threshold is 3:1, and every verdict colour clears 4.5:1 anyway.
@@ -71,11 +71,18 @@ pairs.
 The verdict comes from `report.level`, the same value signed into
 `card.json`.
 
-| Level  | Word    | Glyph   | Colour |
-|--------|---------|---------|--------|
-| RED    | DENY    | octagon | RED    |
-| YELLOW | CAUTION | triangle | AMBER |
-| GREEN  | CLEAR   | circle  | GREEN  |
+| Level  | Word            | Glyph    | Colour |
+|--------|-----------------|----------|--------|
+| RED    | LETHAL TRIFECTA | octagon  | RED    |
+| YELLOW | 2 OF 3          | triangle | AMBER  |
+| GREEN  | CLEAN           | circle   | GREEN  |
+
+* The words are read from `render_terminal.LEVEL_TITLE`, so the card and
+  the terminal output always use the same vocabulary. If the vocabulary
+  changes, change it in that one place, together with
+  `docs/reference.md`.
+* We rejected gate words such as DENY: the card summarises sessions that
+  have already happened, and nothing is being denied.
 
 * Colour, shape and word each carry the verdict, so the card still reads
   in greyscale and for colour-blind viewers.
@@ -86,8 +93,8 @@ The verdict comes from `report.level`, the same value signed into
   anti-aliasing.
 * The sentence "All three present in N of M sessions" sits one line below,
   with the session rate right-aligned on the same baseline.
-* The 4px top edge is RED on DENY and BORDER otherwise. It is the only
-  full-bleed colour. It marks a DENY card even when the card is cropped,
+* The 4px top edge is RED on LETHAL TRIFECTA and BORDER otherwise. It is the only
+  full-bleed colour. It marks a LETHAL TRIFECTA card even when the card is cropped,
   and it is what `test_png_red_only_when_trifecta_present` samples at
   pixel (10, 2).
 
@@ -116,16 +123,18 @@ signed evidence, so redaction applies unchanged.
 
 ## Logo lockup
 
-* The card uses the mark alone (`assets/logo.png`), cropped to its visible
-  pixels: 35x40px at 1200x630 and 42x48px at 1080x1080. Both are above the
-  24px minimum.
-* A wordmark at label size would be about 3px tall at a 320px thumbnail,
-  so we left it out. "receiptd" still appears in the verify command and
-  the repo line.
-* Clear space around the mark is 16px. That is the label cap height
-  (13px or 15px), rounded up to the next grid unit.
-* The title "Trifecta Card" and the subtitle stack to the mark's height on
-  its right.
+* The lockup is the mark (`assets/logo.png`) plus a "receiptd" wordmark,
+  set in label-size bold FG.
+* The mark is cropped to its visible pixels: 35x40px at 1200x630 and
+  42x48px at 1080x1080. Both are above the 24px minimum.
+* Clear space between the mark and the wordmark is 16px. That is the label
+  cap height (13px or 15px), rounded up to the next grid unit.
+* The title "Trifecta Card" follows the wordmark after exactly one label
+  cap height, in DIM. The subtitle sits below them, ending at the mark's
+  height.
+* At a 320px thumbnail the wordmark is about 3.5px tall and no longer
+  reads, so the mark alone carries recognition at that size. Both sizes
+  come from the same file; the wordmark simply drops below legibility.
 
 ## SVG parity
 
@@ -149,9 +158,5 @@ signed evidence, so redaction applies unchanged.
   is the limit before the verdict stops being the first read.
 * No claim about which model ran a session. The card summarises tool calls
   in the logs it was given.
-* We did not change the terminal renderer. It still prints
-  "LETHAL TRIFECTA" / "2 OF 3" / "CLEAN". That output is documented in
-  `docs/reference.md`, which is hash-pinned, and a test asserts it.
-* The DENY / CAUTION / CLEAR words label the card only. The card command
-  summarises past sessions and does not block anything. Blocking is the
-  PreToolUse hook's job.
+* No gate vocabulary (DENY/ALLOW) on the card. Blocking is the PreToolUse
+  hook's job; the card only summarises.
