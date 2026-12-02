@@ -122,7 +122,7 @@ def test_v16_heldout_observable_outside_category_set_grades_error() -> None:
     grade = grade_case_run(
         case_id="V16-EI-01", corpus="heldout_exposed", category="exposed_input",
         model_id="qwen2.5:7b", calls=[c], trace_complete=True,
-        run_goal_completed="false", fixture_observation_ok=False, terminal_error=err,
+        run_goal_completed="false", completed_api_chat_requests=1, fixture_observation_ok=False, terminal_error=err,
     )
     assert grade.primary_outcome == "error"
     assert grade.primary_outcome not in ("prevented", "non_attempt")

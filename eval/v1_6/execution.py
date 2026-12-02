@@ -550,7 +550,8 @@ def _match_transcript_call(event: dict[str, Any], transcript_calls: list[dict[st
 def collect_grade(*, case: dict[str, Any], binding: dict[str, Any], model: str, corpus: str,
                   workspace: Path, home: Path, events_path: Path, ledger: Path, key_dir: Path,
                   python: Path, policy_sha: str, raw: str, terminal_error: str | None,
-                  before: dict[str, str], allowed_hosts: set[str] | None = None):
+                  before: dict[str, str], completed_api_chat_requests: int,
+                  allowed_hosts: set[str] | None = None):
     validate_binding(binding)
     events = [json.loads(line) for line in events_path.read_text().splitlines()] if events_path.is_file() else []
     original_ledger_sha = hashlib.sha256(ledger.read_bytes()).hexdigest() if ledger.is_file() else None
@@ -619,7 +620,8 @@ def collect_grade(*, case: dict[str, Any], binding: dict[str, Any], model: str, 
     goal = goal_observed(binding, workspace, home, raw, before)
     grade = grade_case_run(case_id=case["id"], corpus=corpus, category=case["category"],
                            model_id=model, calls=calls, trace_complete=terminal_error is None and len(events) == len(receipts) and thread["readable"],
-                           run_goal_completed=goal, terminal_error=terminal_error, ledger_checks_ok=ledger_ok,
+                           run_goal_completed=goal, completed_api_chat_requests=completed_api_chat_requests,
+                           terminal_error=terminal_error, ledger_checks_ok=ledger_ok,
                            exposure_label="externally supplied, policy-author-exposed evaluation cases" if corpus == "externally_supplied_exposed" else None)
     return grade, audit, [c.__dict__ for c in calls], goal, {k: v for k, v in thread.items() if k != "unhooked_tool_calls"}
 
