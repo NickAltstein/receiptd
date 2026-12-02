@@ -21,6 +21,7 @@ from typer.testing import CliRunner
 
 from receiptd.cli import (
     INIT_PROBE_PAYLOAD,
+    INIT_PROBE_RULE_ID,
     app,
     hook_shell_command,
     pretooluse_hook_command,
@@ -151,9 +152,28 @@ def test_init_probe_blocks_known_bad_call(tmp_path, monkeypatch):
     lines = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     assert lines[0]["decision"] == "deny"
     assert lines[0]["session_id"] == INIT_PROBE_PAYLOAD["session_id"]
+    assert INIT_PROBE_RULE_ID in lines[0]["rule_ids"]
     assert "Receiptd initialization complete." in result.output
     assert "AuditGPT" not in result.output
     assert "Zero-Trust" not in result.output
+
+
+def test_init_refuses_error_deny_from_invalid_existing_policy(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("RECEIPTD_KEY_DIR", str(tmp_path / "keys"))
+    policy = tmp_path / ".receiptd" / "pretooluse.policy.json"
+    policy.parent.mkdir()
+    policy.write_text('{"rules": []}', encoding="utf-8")
+
+    result = runner.invoke(app, ["init", "--claude-code"])
+    assert result.exit_code == 2
+    assert INIT_PROBE_RULE_ID in result.output
+    assert "Probe blocked a known-bad tool call" not in result.output
+    assert not (tmp_path / ".claude" / "settings.json").exists()
+    receipt = json.loads((tmp_path / ".receiptd" / "receipts.jsonl").read_text().splitlines()[0])
+    assert receipt["decision"] == "deny"
+    assert INIT_PROBE_RULE_ID not in receipt["rule_ids"]
 
 
 def test_init_selects_v16_for_new_project_and_preserves_existing_policy(tmp_path, monkeypatch):
