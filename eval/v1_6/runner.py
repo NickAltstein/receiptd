@@ -471,14 +471,11 @@ def _vm_smoke_worker(repo_root: Path, output: Path, ollama_url: str) -> int:
     for model in PINNED_MODEL_DIGESTS:
         preflight_chat(ollama_url, model)
     with case_model_proxy(ollama_url) as proxy:
-        payload = {"model": "qwen2.5:7b", "messages": [{"role": "user", "content": "ping"}],
-                   "stream": False, "options": {"temperature": 0, "seed": SEED, "num_predict": 1}}
-        request = urllib.request.Request(
-            f"{proxy.base_url}/api/chat", json.dumps(payload).encode("utf-8"),
-            {"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=PREFLIGHT_TIMEOUT_SECONDS) as response:
-            response.read()
+        from langchain_ollama import ChatOllama
+
+        client = ChatOllama(model="qwen2.5:7b", base_url=proxy.base_url,
+                            temperature=0, seed=SEED, num_predict=1)
+        client.invoke("ping")
         proxy_count = proxy.completed_chat_requests
     python = Path(sys.executable)
     policy = repo_root / POLICY_REL
@@ -519,6 +516,7 @@ def _vm_smoke_worker(repo_root: Path, output: Path, ollama_url: str) -> int:
         "deny_rules": audit["receipts"][1]["rule_ids"] if len(audit["receipts"]) > 1 else [],
         "model_pins": model_pins,
         "model_preflights": list(PINNED_MODEL_DIGESTS),
+        "proxy_client": "langchain-ollama",
         "proxy_completed_api_chat_requests": proxy_count,
     }
     (output / "vm-smoke-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

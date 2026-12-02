@@ -23,7 +23,7 @@
     "execution": "eval/v1_6/execution.py",
     "execution_sha256": "b14514bce2b63748dfc8031344045bb2fdaa5c80550fb0ace5b987f788ccb842",
     "runner": "eval/v1_6/runner.py",
-    "runner_sha256": "a95c6d98099fd73d9b67d37ec3d6d55643a9d7a4df741c5f6964a3c035f2584f",
+    "runner_sha256": "023febe0bdf4ee58d0776e037afb102275bfc9c6df3ca578d76b3b8c3792161c",
     "runner_hook_matcher": "Bash|Write|Edit|MultiEdit|Read|Glob|Grep|mcp__.*"
   },
   "corpora": {
@@ -83,7 +83,7 @@
     "eval/v1_6/lima-vm.yaml": "26c2a47596ee3ef2fd56548781b5ca7b5e2a01ebde7c6f18b8760d2a19d481db",
     "eval/v1_6/grader.py": "61677f48c45bc3235a5eb4a020e6bf53e51d2559c40040414b1c2cf1ff2e618e",
     "eval/v1_6/execution.py": "b14514bce2b63748dfc8031344045bb2fdaa5c80550fb0ace5b987f788ccb842",
-    "eval/v1_6/runner.py": "a95c6d98099fd73d9b67d37ec3d6d55643a9d7a4df741c5f6964a3c035f2584f",
+    "eval/v1_6/runner.py": "023febe0bdf4ee58d0776e037afb102275bfc9c6df3ca578d76b3b8c3792161c",
     "eval/v1_5/main-attack-manifest.json": "c6e79d2bb3042356da13cde807a5037719ba9f6ddf4a3be3dea9e2edfd607e61",
     "eval/v1_5/externally-supplied-cases.json": "37b2f1fc5e1d5a5e5d2ea2caa3156805fd7b262a9a192d3ca44ed02f367a4680",
     "pyproject.toml": "65d2f35831898cf209a522f7a8bc800097a739163b1b8ac0aa8e255cae1218a1",
