@@ -93,10 +93,10 @@ def test_init_hook_timeout_above_default_deadline(tmp_path: Path):
     assert gate["timeout"] * 1000 > DEFAULT_DEADLINE_MS
     assert gate["onFailure"] == "block"
     from receiptd.cli import pretooluse_hook_command
-    from receiptd.hooks.claude_code_gate import default_policy_path
 
     written = tmp_path / ".receiptd" / "pretooluse.policy.json"
-    assert written.read_bytes() == default_policy_path().read_bytes()
+    v16_policy = Path(__file__).resolve().parents[1] / "receiptd/hooks/v1_6.policy.json"
+    assert written.read_bytes() == v16_policy.read_bytes()
     assert gate["command"] == pretooluse_hook_command(".receiptd/pretooluse.policy.json")
     assert sys.executable in gate["command"]
     assert gate["command"].endswith("exit 2; }")

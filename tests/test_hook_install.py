@@ -27,7 +27,9 @@ from receiptd.cli import (
 )
 from receiptd.hooks.claude_code_gate import (
     coerce_hook_status,
+    evaluate_payload,
     hook_status_from_exception,
+    load_policy_file,
     main as gate_main,
 )
 from receiptd.hooks.claude_code_stop_gate import main as stop_main
@@ -152,6 +154,49 @@ def test_init_probe_blocks_known_bad_call(tmp_path, monkeypatch):
     assert "Receiptd initialization complete." in result.output
     assert "AuditGPT" not in result.output
     assert "Zero-Trust" not in result.output
+
+
+def test_init_selects_v16_for_new_project_and_preserves_existing_policy(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("RECEIPTD_KEY_DIR", str(tmp_path / "keys"))
+    (tmp_path / "home" / ".ssh").mkdir(parents=True)
+
+    created = runner.invoke(app, ["init", "--claude-code"])
+    assert created.exit_code == 0, created.output
+    installed = tmp_path / ".receiptd" / "pretooluse.policy.json"
+    v16 = REPO_ROOT / "receiptd/hooks/v1_6.policy.json"
+    assert installed.read_bytes() == v16.read_bytes()
+
+    _, policy = load_policy_file(installed)
+    assert evaluate_payload({"tool_name": "Read", "tool_input": {"file_path": ".env"}}, policy)[0]
+    assert evaluate_payload({
+        "tool_name": "Grep", "tool_input": {"pattern": "key", "path": "~/.ssh"},
+        "cwd": str(tmp_path),
+    }, policy)[0]
+    assert not evaluate_payload({"tool_name": "Read", "tool_input": {"file_path": ".env.example"}}, policy)[0]
+
+    custom = installed.read_bytes() + b"\n"
+    installed.write_bytes(custom)
+    repeated = runner.invoke(app, ["init", "--claude-code"])
+    assert repeated.exit_code == 0, repeated.output
+    assert installed.read_bytes() == custom
+
+
+def test_init_explicit_v12_policy_opt_out(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("RECEIPTD_KEY_DIR", str(tmp_path / "keys"))
+    installed = tmp_path / ".receiptd" / "pretooluse.policy.json"
+
+    assert runner.invoke(app, ["init", "--claude-code"]).exit_code == 0
+    opted_out = runner.invoke(app, ["init", "--policy", "v1_2"])
+    assert opted_out.exit_code == 0, opted_out.output
+    legacy = REPO_ROOT / "receiptd/hooks/default_pretooluse.policy.json"
+    assert installed.read_bytes() == legacy.read_bytes()
+    rejected = runner.invoke(app, ["init", "--policy", "unrecognized"])
+    assert rejected.exit_code != 0
+    assert installed.read_bytes() == legacy.read_bytes()
 
 
 def test_init_installs_stop_only_with_explicit_test_command(tmp_path, monkeypatch):

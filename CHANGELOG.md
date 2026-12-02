@@ -2,8 +2,9 @@
 
 ## [Unreleased]
 
+- Bump the source package version to 1.3.0. Fresh `receiptd init` writes the packaged v1.6 policy into the repository; existing repo-local policies stay unchanged unless `--policy` explicitly selects v1_6 or the v1_2 opt-out. See [migration guidance](docs/migration-v1.3.md). The pinned v1.2 fallback policy bytes are unchanged.
 - Add `Glob` and `Grep` to the `PreToolUse` hook matcher (`receiptd init --claude-code` installs the fail-closed gate for hooked tool calls with the new matcher; existing installs must re-run `receiptd init --claude-code` to get it), and inspect `python <file>.py` workspace scripts in the remote-shell check, denying unreadable or cyclic paths.
-- Home-scoped Grep denial is implemented in the gate's search_path check and shipped in `receiptd/hooks/v1_6.policy.json` (POL-18). The installed default policy does not include that rule, so `receiptd init` does not deny those Grep calls.
+- Home-scoped Grep denial is implemented in the gate's search_path check and shipped in `receiptd/hooks/v1_6.policy.json` (POL-18). Fresh source installs receive this policy through `receiptd init`.
 - Update README examples from isolated command captures and document the v1.5 scored results.
 - Install the Stop hook only when `receiptd init --test-cmd` names a test command.
 - When the PreToolUse gate crashes after writing an allow receipt, the hook now appends a signed deny receipt naming it, so the ledger shows the call was blocked. Existing installs keep the old hook command until you re-run `receiptd init --claude-code`.
