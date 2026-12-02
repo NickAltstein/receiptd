@@ -18,28 +18,43 @@ system; nothing is bundled or downloaded.
 * The footer is pinned to the bottom margin.
 * At 1200x630, tiles are sized to their content. The spare height is split
   equally between the header/verdict, verdict/tiles and tiles/footer gaps.
-* At 1080x1080, the evidence panel is sized to its rows. The spare height
-  is split equally between the four gaps.
+* At 1080x1080, the evidence panel is sized to its rows. Each gap grows by
+  at most 16px, and any remaining height sits above the footer, so the
+  content stays one block.
 * The 4px top edge is the one half-unit exception (see Verdict).
 
 ## Type
 
 The faces come from the system in this order:
 
-| Role | First choice | Fallbacks |
+| Role | Used when installed | Default (no extra fonts) |
 |---|---|---|
-| Sans | Inter (SemiBold, Medium, Regular) | DejaVu Sans, Liberation Sans, FreeSans, Arial or Helvetica |
-| Mono | JetBrains Mono | DejaVu Sans Mono, Liberation Mono, Menlo |
+| Sans | Inter (SemiBold, Medium, Regular) | Liberation Sans (Linux) or Arial (macOS), then DejaVu Sans, FreeSans, Helvetica |
+| Mono | JetBrains Mono | DejaVu Sans Mono (Linux) or Menlo (macOS), then Liberation Mono |
 
-The SVG names the same families, led by Inter and JetBrains Mono, with
-platform UI fonts as fallbacks.
+* **Inter is optional.** Neither Inter nor JetBrains Mono ships with
+  macOS, with `ubuntu-latest`, or with the package. Bundling one would
+  mean editing `package-data` in the pinned `pyproject.toml`.
+* **The default experience is the fallback.** Liberation Sans is a metric
+  clone of Arial and Menlo is derived from DejaVu Sans Mono, so a default
+  card lays out the same on Linux and macOS.
+* **Docs screenshots use the default.** `docs/trifecta_example.png` and
+  `docs/graph*.png` are rendered with Inter and JetBrains Mono hidden, so
+  they match what `receiptd card --demo` produces on a clean machine.
+* **Both paths are tested.**
+  `test_fallback_fonts_layout_never_clips_or_overlaps` renders every
+  fixture at both sizes with Inter hidden and checks that no text clips
+  or overlaps, so the fallback layout runs in CI and on machines that
+  have Inter.
+* The SVG names the same families, led by Inter and JetBrains Mono, with
+  platform UI fonts as fallbacks.
 
 Each card uses four sizes:
 
 | Role    | 1200x630 | 1080x1080 | Face |
 |---------|----------|-----------|------|
-| Verdict | 40px     | 48px      | SemiBold |
-| Numeral | 56px     | 64px      | SemiBold, tabular figures |
+| Verdict | 40px     | 48px      | SemiBold (Bold in the fallback) |
+| Numeral | 56px     | 64px      | SemiBold (Bold in the fallback), tabular figures |
 | Label   | 16px     | 18px      | Regular; Medium for the title and rate |
 | Footer  | 13px     | 14px      | Regular; Medium caps with 0.06em tracking for eyebrows; mono for evidence and the verify command |
 
@@ -52,8 +67,9 @@ Each card uses four sizes:
     tabular-nums`.
   * `tnum` is applied to numerals only, because in Inter it also widens
     hyphens.
-  * Without libraqm the PNG falls back to the default figures. DejaVu's
-    are already equal-width.
+  * Without libraqm, Inter's figures stay proportional. The fallback
+    faces, Liberation Sans, Arial and DejaVu, have equal-width figures by
+    default.
 * Eyebrows (PRIVATE DATA, EVIDENCE) are tracked character by character in
   the PNG and use `letter-spacing` in the SVG.
 

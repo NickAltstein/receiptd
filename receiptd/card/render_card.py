@@ -60,25 +60,25 @@ def _inter(style: str) -> list[str]:
     return [f"{d}/Inter-{style}.{ext}" for d in INTER for ext in ("otf", "ttf")]
 
 
-FONTS = _inter("SemiBold") + [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+# Fallbacks after Inter put Arial's metrics first: Arial on macOS, Liberation
+# Sans (an Arial metric clone) on Linux, so the default card lays out the same
+# on both. DejaVu and FreeSans follow for systems with neither.
+_SANS_BOLD = [
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
 ]
-MEDIUM_FONTS = _inter("Medium") + [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+_SANS_REGULAR = [
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
-]
-REGULAR_FONTS = _inter("Regular") + [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
     "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
     "/System/Library/Fonts/Helvetica.ttc",
 ]
+FONTS = _inter("SemiBold") + _SANS_BOLD
+MEDIUM_FONTS = _inter("Medium") + _SANS_REGULAR
+REGULAR_FONTS = _inter("Regular") + _SANS_REGULAR
 MONO_FONTS = [
     "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
     str(Path.home() / "Library/Fonts/JetBrainsMono-Regular.ttf"),
@@ -433,8 +433,12 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
         while shown and ev_height(len(shown)) > fixed:
             shown = shown[:-1]
         ev_h = ev_height(len(shown))
-    spare = footer_top - (m + lock_h) - comp["verdict_h"] - tile_h - ev_h - sum(gaps)
-    gaps = [g + max(0, spare) // len(gaps) for g in gaps]
+    spare = max(0, footer_top - (m + lock_h) - comp["verdict_h"] - tile_h - ev_h - sum(gaps))
+    if comp["evidence_rows"]:
+        # Square: keep the content block tight; leftover height sits above the footer.
+        gaps = [g + min(spare // len(gaps), 2 * GRID) for g in gaps]
+    else:
+        gaps = [g + spare // len(gaps) for g in gaps]
 
     # Verdict panel: colour edge, glyph + word, sentence; rate and window on the right.
     v_y0 = m + lock_h + gaps[0]
