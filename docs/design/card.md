@@ -82,7 +82,7 @@ text sits on.
 
 | Token  | Hex     | Use                                        | On BG   | On PANEL |
 |--------|---------|--------------------------------------------|---------|----------|
-| BG     | #0D1117 | field, verify box fill                     | n/a     | n/a      |
+| BG     | #0D1117 | field                                      | n/a     | n/a      |
 | PANEL  | #161B22 | verdict, tile and evidence panels          | n/a     | n/a      |
 | BORDER | #30363D | panel strokes, hairlines, bar track, neutral top edge | non-text | non-text |
 | FG     | #E6EDF3 | primary text, numerals, evidence           | 16.02:1 | 14.64:1  |
@@ -118,7 +118,9 @@ The verdict comes from `report.level`, the same value signed into
   it at 4x and downsamples.
 * The verdict panel has a 3px edge in the verdict colour.
   * Inside, left: the sentence "All three present in N of M sessions".
-  * Inside, right: the session rate on the verdict baseline, and the date
+  * Inside, right: the session rate (whole percent; "<1%" and ">99%"
+    rather than rounding a partial share to 0% or 100%) on the verdict
+    baseline, and the date
     window and call count on the sentence baseline.
 * The 4px top edge is RED for a RED verdict and BORDER otherwise. It marks
   a RED card even when the card is cropped, and it is what
@@ -130,11 +132,19 @@ The verdict comes from `report.level`, the same value signed into
 2. **Three metric tiles** (Private data, Untrusted input, Egress). Each has:
    * a tracked eyebrow;
    * the call count as a numeral with "call(s)";
-   * "Seen in n of M sessions" with a 4px coverage bar (DIM on BORDER);
-   * below a hairline, one evidence example in mono, or "No hits".
-3. **Provenance footer:** "Generated locally · Ed25519-signed · offline
-   hash-chain checking", and `receiptd verify-card <card.json>` in ACCENT
-   mono inside a bordered box.
+   * "Seen in n of M sessions", with a 4px coverage bar (DIM on BORDER)
+     only when the share is partial: at 0% or 100% the sentence says it
+     all;
+   * below a hairline, one evidence example in mono, or "No hits". Egress
+     reads "Tool egress to host", or "egress via" for a command, so the
+     same host under Untrusted input and Egress doesn't look like a
+     duplicate.
+3. **Provenance footer,** under one full-width hairline: "Generated
+   locally · Ed25519-signed · offline hash-chain checking", and
+   `receiptd verify-card <card.json>` in ACCENT mono. Footer text sits on
+   the same left and right edges as the panel text above (margin + panel
+   padding), so the verdict rate, the date line and the verify command
+   share one right edge.
 4. **Repo line.**
 
 The 1080x1080 card is its own composition. The verdict stacks over the
@@ -175,8 +185,12 @@ signed evidence, so redaction applies unchanged.
   so it stays selectable. Glyphs are `<polygon>`/`<circle>` with the same
   points.
 * The lockup is embedded as the same cropped and resized PNG.
-* Rasterised in Chromium, the 1200x630 SVG differs from the PNG in 0.89%
-  of pixels by more than 40/255, all on glyph anti-aliasing edges.
+* Rasterised in Chromium, the 1200x630 demo SVG differs from the PNG by
+  more than 40/255 in 0.94% of pixels with Inter installed, and in 2.61%
+  with Inter and JetBrains Mono hidden. Both differences sit inside the
+  text area; geometry, panels and the lockup match. The fallback figure is
+  higher because Chromium resolves the SVG's font list on its own, so it
+  can pick a different fallback face from Pillow's.
 
 ## What we deliberately did not do
 

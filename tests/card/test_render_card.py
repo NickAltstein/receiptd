@@ -185,7 +185,7 @@ def test_49_sessions_4132_calls_11_12_9_fixture(tmp_path):
     svg = svg_out.read_text()
     assert "Signed summary of a session&apos;s tool-use profile" in svg or "Signed summary of a session's tool-use profile" in svg
     assert "All three present in 9 of 49 sessions" in svg
-    assert "9 of 49 sessions, 18.4%" in svg
+    assert "9 of 49 sessions, 18%" in svg
     assert "Seen in 11 of 49 sessions" in svg
     assert "Seen in 12 of 49 sessions" in svg
     assert "Seen in 9 of 49 sessions" in svg
@@ -218,7 +218,7 @@ def test_zero_trifecta_neutral_state(tmp_path):
     render_card_svg(report, svg_out)
     svg = svg_out.read_text()
     assert "All three present in 0 of 2 sessions" in svg
-    assert "0 of 2 sessions, 0.0%" in svg
+    assert "0 of 2 sessions, 0%" in svg
 
 
 def test_forbidden_words_absent(tmp_path):

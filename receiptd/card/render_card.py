@@ -218,8 +218,21 @@ def _example_for_category(report: Report, category: str) -> str:
         (h for h in report.hits if h.category == category),
         key=lambda h: h.index,
     ):
+        if category == "EGRESS":
+            # "to" a host (cdn.example.net), "via" a command (git push).
+            host_like = "." in hit.target and " " not in hit.target
+            return f"{hit.tool} egress {'to' if host_like else 'via'} {hit.target}"
         return f"{hit.tool}: {hit.target}"
     return NO_HITS
+
+
+def _format_pct(pct: float) -> str:
+    """Whole percent, never rounding a nonzero share to 0% or a partial one to 100%."""
+    if 0 < pct < 1:
+        return "<1%"
+    if 99 < pct < 100:
+        return ">99%"
+    return f"{round(pct)}%"
 
 
 def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font, max_width: float) -> str:
@@ -412,9 +425,8 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     # shared equally by the three gaps (header/verdict, verdict/tiles, tiles/footer).
     repo_base = height - m - 4
     prov_base = repo_base - round(sizes["footer"] * 2)
-    box_pad = GRID + 2
     cmd_cap = cap("mono", "footer")
-    footer_top = prov_base - cmd_cap - box_pad
+    footer_top = prov_base - cmd_cap - 2 * GRID  # footer hairline
     tile_h = (2 * pad + cap("medium", "footer") + 2 * GRID + cap("bold", "numeral")
               + round(sizes["label"] * 1.75) + GRID + 8 + 2 * pad + cmd_cap - 4)
     gaps = [4 * GRID, 2 * GRID, 4 * GRID]
@@ -454,7 +466,7 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     word = VERDICT_WORDS[level]
     text(word_x, v_base, word, "bold", "verdict", tone)
     side_w = inner_r - pad - (word_x + width_of(word, "bold", "verdict") + 4 * GRID)
-    rate = f"{tri_count} of {total_sessions} sessions, {tri_pct:.1f}%"
+    rate = f"{tri_count} of {total_sessions} sessions, {_format_pct(tri_pct)}"
     text(inner_r - pad, v_base, fit(rate, "medium", "label", side_w), "medium", "label", FG, "rs")
     meta = f"{format_date_window(report)}  ·  {_total_calls(report):,} calls"
     meta_w = min(width_of(meta, "regular", "label"), inner_w / 2 - pad)
@@ -463,15 +475,16 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     text(gx, s_base, fit(sentence, "regular", "label", inner_w - 2 * pad - meta_w - 3 * GRID),
          "regular", "label", FG)
 
-    # Footer, pinned to the bottom margin: provenance + verify command, then repo.
+    # Footer, pinned to the bottom margin under one hairline. Its text sits on the
+    # same left and right edges as the panel text above (inner edge + pad).
+    rule(inner_l, inner_r, footer_top)
+    fx0, fx1 = inner_l + pad, inner_r - pad
     command = f"receiptd verify-card {json_name}"
-    cmd_w = min(width_of(command, "mono", "footer"), inner_w / 2)
-    ops.append(("rect", (inner_r - cmd_w - 2 * box_pad, prov_base - cmd_cap - box_pad,
-                         inner_r, prov_base + box_pad), BG, BORDER))
-    text(inner_r - box_pad, prov_base, fit(command, "mono", "footer", cmd_w), "mono", "footer", ACCENT, "rs")
-    text(inner_l, prov_base, fit(FOOTER_SUMMARY, "regular", "footer", inner_w - cmd_w - 2 * box_pad - 3 * GRID),
+    cmd_w = min(width_of(command, "mono", "footer"), (fx1 - fx0) / 2)
+    text(fx1, prov_base, fit(command, "mono", "footer", cmd_w), "mono", "footer", ACCENT, "rs")
+    text(fx0, prov_base, fit(FOOTER_SUMMARY, "regular", "footer", fx1 - fx0 - cmd_w - 3 * GRID),
          "regular", "footer", DIM)
-    text(inner_l, repo_base, fit(REPO_URL, "regular", "footer", inner_w), "regular", "footer", DIM)
+    text(fx0, repo_base, fit(REPO_URL, "regular", "footer", fx1 - fx0), "regular", "footer", DIM)
 
     # Metric tiles: eyebrow, numeral + unit, coverage, bar, then the example.
     t_y0 = v_y1 + gaps[1]
@@ -495,11 +508,12 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
         seen = f"Seen in {seen_n} of {total_sessions} sessions"
         sb = nb + round(sizes["label"] * 1.75)
         text(tx, sb, fit(seen, "regular", "label", tw), "regular", "label", DIM)
+        # Coverage bar only when it carries information: a partial share.
         bar_y = sb + GRID + 4
         share = (seen_n / total_sessions) if total_sessions else 0.0
-        ops.append(("rect", (tx, bar_y, tx + tw, bar_y + 4), BORDER, None))
-        if share > 0:
-            ops.append(("rect", (tx, bar_y, tx + max(4, round(tw * min(share, 1.0))), bar_y + 4), DIM, None))
+        if 0 < share < 1:
+            ops.append(("rect", (tx, bar_y, tx + tw, bar_y + 4), BORDER, None))
+            ops.append(("rect", (tx, bar_y, tx + max(4, round(tw * share)), bar_y + 4), DIM, None))
         ex_base = t_y1 - pad
         rule(x0, x1, ex_base - cap("mono", "footer") - pad + 4)
         example = _example_for_category(report, category)
