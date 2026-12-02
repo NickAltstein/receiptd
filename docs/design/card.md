@@ -55,7 +55,7 @@ Each card uses four sizes:
 |---------|----------|-----------|------|
 | Verdict | 40px     | 48px      | SemiBold (Bold in the fallback) |
 | Numeral | 56px     | 64px      | SemiBold (Bold in the fallback), tabular figures |
-| Label   | 16px     | 18px      | Regular; Medium for the title and rate |
+| Label   | 16px     | 18px      | Regular; Medium for the title |
 | Footer  | 13px     | 14px      | Regular; Medium caps with 0.06em tracking for eyebrows; mono for evidence and the verify command |
 
 * SemiBold is used only for the verdict word and the stat numerals.
@@ -101,7 +101,7 @@ The verdict comes from `report.level`, the same value signed into
 
 | Level  | Word            | Glyph    | Colour |
 |--------|-----------------|----------|--------|
-| RED    | LETHAL TRIFECTA | octagon  | RED    |
+| RED    | LETHAL TRIFECTA | octagon cut by a bar | RED |
 | YELLOW | 2 OF 3          | triangle | AMBER  |
 | GREEN  | CLEAN           | circle   | GREEN  |
 
@@ -112,16 +112,22 @@ The verdict comes from `report.level`, the same value signed into
   have already happened; nothing is being denied.
 * Colour, shape and word each carry the verdict, so the card reads in
   greyscale and for colour-blind viewers.
+* At verdict size a plain regular octagon reads as a circle, so the RED
+  octagon is cut by a horizontal bar (62% of its width, 20% of its height)
+  in the panel colour. Checked in greyscale on a 320px LANCZOS thumbnail
+  against the GREEN circle.
 * Glyphs are geometry, not font characters, so they are identical in the
   PNG and SVG. A glyph is as tall and wide as the verdict cap height, sits
   on the verdict baseline, and has 16px clear to the word. The PNG draws
   it at 4x and downsamples.
 * The verdict panel has a 3px edge in the verdict colour.
   * Inside, left: the sentence "All three present in N of M sessions".
-  * Inside, right: the session rate (whole percent; "<1%" and ">99%"
-    rather than rounding a partial share to 0% or 100%) on the verdict
-    baseline, and the date
-    window and call count on the sentence baseline.
+    When some but not all sessions have all three, the sentence ends with
+    the share as a whole percent, "(18%)", using "<1%" and ">99%" rather
+    than rounding a partial share to 0% or 100%.
+  * Inside, right: the call count and date window, "7 calls · Nov 9,
+    2026", on the sentence baseline. The session count is not repeated
+    there.
 * The 4px top edge is RED for a RED verdict and BORDER otherwise. It marks
   a RED card even when the card is cropped, and it is what
   `test_png_red_only_when_trifecta_present` samples at pixel (10, 2).
@@ -143,8 +149,8 @@ The verdict comes from `report.level`, the same value signed into
    locally · Ed25519-signed · offline hash-chain checking", and
    `receiptd verify-card <card.json>` in ACCENT mono. Footer text sits on
    the same left and right edges as the panel text above (margin + panel
-   padding), so the verdict rate, the date line and the verify command
-   share one right edge.
+   padding), so the calls and date line and the verify command share one
+   right edge.
 4. **Repo line.**
 
 The 1080x1080 card is its own composition. The verdict stacks over the
@@ -186,7 +192,7 @@ signed evidence, so redaction applies unchanged.
   points.
 * The lockup is embedded as the same cropped and resized PNG.
 * Rasterised in Chromium, the 1200x630 demo SVG differs from the PNG by
-  more than 40/255 in 0.94% of pixels with Inter installed, and in 2.61%
+  more than 40/255 in 0.89% of pixels with Inter installed, and in 2.48%
   with Inter and JetBrains Mono hidden. Both differences sit inside the
   text area; geometry, panels and the lockup match. The fallback figure is
   higher because Chromium resolves the SVG's font list on its own, so it

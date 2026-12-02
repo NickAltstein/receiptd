@@ -185,7 +185,8 @@ def test_49_sessions_4132_calls_11_12_9_fixture(tmp_path):
     svg = svg_out.read_text()
     assert "Signed summary of a session&apos;s tool-use profile" in svg or "Signed summary of a session's tool-use profile" in svg
     assert "All three present in 9 of 49 sessions" in svg
-    assert "9 of 49 sessions, 18%" in svg
+    assert "All three present in 9 of 49 sessions (18%)" in svg
+    assert "4,132 calls  ·  Nov 3 - Nov 23, 2026" in svg
     assert "Seen in 11 of 49 sessions" in svg
     assert "Seen in 12 of 49 sessions" in svg
     assert "Seen in 9 of 49 sessions" in svg
@@ -218,7 +219,10 @@ def test_zero_trifecta_neutral_state(tmp_path):
     render_card_svg(report, svg_out)
     svg = svg_out.read_text()
     assert "All three present in 0 of 2 sessions" in svg
-    assert "0 of 2 sessions, 0%" in svg
+    assert [x for x in re.findall(r">([^<]*0 of 2 sessions[^<]*)<", svg) if not x.startswith("Seen in")] == [
+        "All three present in 0 of 2 sessions"
+    ]
+    assert "0%" not in svg
 
 
 def test_forbidden_words_absent(tmp_path):
@@ -277,3 +281,39 @@ def test_fallback_fonts_layout_never_clips_or_overlaps(tmp_path, monkeypatch):
             for j, (text_a, box_a) in enumerate(bounds):
                 for text_b, box_b in bounds[j + 1:]:
                     assert not _text_boxes_overlap(box_a, box_b), (size, text_a, text_b)
+
+
+def test_single_session_count_appears_once(tmp_path):
+    """The verdict sentence carries the session count; the right side does not repeat it."""
+    out = tmp_path / "card.svg"
+    render_card_svg(_report(RED_CALLS), out)
+    svg = out.read_text()
+    assert "All three present in 1 of 1 sessions" in svg
+    assert [x for x in re.findall(r">([^<]*1 of 1 sessions[^<]*)<", svg) if not x.startswith("Seen in")] == [
+        "All three present in 1 of 1 sessions"
+    ]
+    assert "100%" not in svg
+
+
+def test_red_glyph_has_bar_and_green_does_not(tmp_path):
+    """RED's octagon is cut by a bar so it never reads as GREEN's solid circle."""
+    from receiptd.card import render_card as rc
+
+    for calls, level, barred in ((RED_CALLS, "RED", True), (GREEN_CALLS, "GREEN", False)):
+        report = _report(calls)
+        assert report.level == level
+        ops = rc._build_ops(report, WIDTH, HEIGHT, "card.json")
+        (_, _, (x0, y0, x1, y1), tone), = [op for op in ops if op[0] == "glyph"]
+        out = tmp_path / f"{level}.png"
+        render_card_png(report, out)
+        img = Image.open(out).convert("RGB")
+        centre = img.getpixel((int((x0 + x1) / 2), int((y0 + y1) / 2)))
+        assert (centre != tuple(tone)) is barred
+        svg_out = tmp_path / f"{level}.svg"
+        render_card_svg(report, svg_out)
+        lines = svg_out.read_text().splitlines()
+        if barred:
+            i = next(n for n, line in enumerate(lines) if line.startswith("<polygon"))
+            assert lines[i + 1].startswith("<rect") and 'fill="#161b22"' in lines[i + 1]
+        else:
+            assert any(line.startswith("<circle") for line in lines)

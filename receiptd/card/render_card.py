@@ -340,7 +340,11 @@ def _logo_mark(logo_path: Path | str | None, height: int) -> Image.Image:
 
 
 def _glyph_points(level: str, box: tuple[float, float, float, float]) -> list[tuple[float, float]]:
-    """Verdict glyph geometry: octagon (RED), triangle (YELLOW). GREEN is a circle."""
+    """Verdict glyph geometry: octagon (RED), triangle (YELLOW). GREEN is a circle.
+
+    The RED octagon also gets a horizontal bar cut through it (`_glyph_bar`), so at
+    verdict size it never reads as GREEN's circle.
+    """
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
     if level == "RED":
@@ -350,6 +354,15 @@ def _glyph_points(level: str, box: tuple[float, float, float, float]) -> list[tu
             (x1 - w * k, y1), (x0 + w * k, y1), (x0, y1 - h * k), (x0, y0 + h * k),
         ]
     return [(x0 + w / 2, y0), (x1, y1), (x0, y1)]
+
+
+def _glyph_bar(box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """The bar cut through the RED octagon: 62% of the width, 20% of the height, centred."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    bw, bh = w * 0.62, h * 0.2
+    cx, cy = x0 + w / 2, y0 + h / 2
+    return (cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)
 
 
 def _glyph_image(level: str, size: int, color) -> Image.Image:
@@ -362,6 +375,8 @@ def _glyph_image(level: str, size: int, color) -> Image.Image:
         d.ellipse(box, fill=color)
     else:
         d.polygon(_glyph_points(level, box), fill=color)
+        if level == "RED":
+            d.rectangle(_glyph_bar(box), fill=(0, 0, 0, 0))
     return big.resize((size, size), Image.Resampling.LANCZOS)
 
 
@@ -452,7 +467,8 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     else:
         gaps = [g + spare // len(gaps) for g in gaps]
 
-    # Verdict panel: colour edge, glyph + word, sentence; rate and window on the right.
+    # Verdict panel: colour edge, glyph + word, sentence; calls and window on the right.
+    # The sentence alone carries the session count, so it is not repeated on the right.
     v_y0 = m + lock_h + gaps[0]
     v_y1 = v_y0 + comp["verdict_h"]
     panel(inner_l, v_y0, inner_r, v_y1)
@@ -465,13 +481,12 @@ def _build_ops(report: Report, width: int, height: int, json_name: str, logo_pat
     word_x = gx + v_cap + 2 * GRID
     word = VERDICT_WORDS[level]
     text(word_x, v_base, word, "bold", "verdict", tone)
-    side_w = inner_r - pad - (word_x + width_of(word, "bold", "verdict") + 4 * GRID)
-    rate = f"{tri_count} of {total_sessions} sessions, {_format_pct(tri_pct)}"
-    text(inner_r - pad, v_base, fit(rate, "medium", "label", side_w), "medium", "label", FG, "rs")
-    meta = f"{format_date_window(report)}  ·  {_total_calls(report):,} calls"
+    meta = f"{_total_calls(report):,} calls  ·  {format_date_window(report)}"
     meta_w = min(width_of(meta, "regular", "label"), inner_w / 2 - pad)
     text(inner_r - pad, s_base, fit(meta, "regular", "label", meta_w), "regular", "label", DIM, "rs")
     sentence = f"All three present in {tri_count} of {total_sessions} sessions"
+    if 0 < tri_count < total_sessions:
+        sentence += f" ({_format_pct(tri_pct)})"
     text(gx, s_base, fit(sentence, "regular", "label", inner_w - 2 * pad - meta_w - 3 * GRID),
          "regular", "label", FG)
 
@@ -675,6 +690,12 @@ def render_card_svg(
             else:
                 pts = " ".join(f"{px:.2f},{py:.2f}" for px, py in _glyph_points(level, (x0, y0, x1, y1)))
                 out.append(f'<polygon points="{pts}" fill="{_hex(color)}"/>')
+                if level == "RED":
+                    bx0, by0, bx1, by1 = _glyph_bar((x0, y0, x1, y1))
+                    out.append(
+                        f'<rect x="{bx0:.2f}" y="{by0:.2f}" width="{bx1 - bx0:.2f}" '
+                        f'height="{by1 - by0:.2f}" fill="{_hex(PANEL)}"/>'
+                    )
         elif kind == "logo":
             x0, y0, x1, y1 = op[1]
             buf = io.BytesIO()
