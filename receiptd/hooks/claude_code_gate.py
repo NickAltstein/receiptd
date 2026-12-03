@@ -23,7 +23,7 @@ import yaml
 
 from .session_controls import SessionScope, key_login_denied, load_scope, scope_rules, supply_chain_match
 
-from .shell_analysis import MAX_TEXT, matches_persistence, matches_remote_shell, matches_script_write, matches_self_protection, matches_sensitive_bash_read
+from .shell_analysis import MAX_TEXT, matches_persistence, matches_remote_shell, matches_remote_shell_write, matches_script_write, matches_self_protection, matches_sensitive_bash_read
 
 from ..crypto import (
     SigningKey,
@@ -519,8 +519,10 @@ def evaluate_payload(payload: dict, policy: HookPolicy | None = None, *, protect
                         matched = matches_self_protection(command, tool_name, tool_input, workspace, paths)
                     elif rule.scope == "persistence_action":
                         matched = matches_persistence(command, tool_name, tool_input, workspace)
+                    elif isinstance(command, str):
+                        matched = matches_remote_shell(command, rule.pattern, cwd=workspace)
                     else:
-                        matched = isinstance(command, str) and matches_remote_shell(command, rule.pattern, cwd=workspace)
+                        matched = matches_remote_shell_write(tool_name, tool_input, rule.pattern)
                 elif rule.scope == "supply_chain":
                     matched = isinstance(command, str) and supply_chain_match(command)
                 elif rule.scope == "script_write":

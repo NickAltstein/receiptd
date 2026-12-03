@@ -332,6 +332,67 @@ def _python_script_arg(exposed: list[str]) -> tuple[str | None, str | None]:
     return None, None
 
 
+# Scripts a command runs, and Write/Edit content, are checked against the policy's
+# remote_shell pattern. v1.6 POL-07 matches /dev/tcp and /dev/udp anywhere in that text
+# (v1.6 run finding V16-RS-08: echo '...exec 5<>/dev/tcp/...' > x.sh && bash x.sh).
+_SHELL_NAMES = {"bash", "sh", "dash", "zsh", "ksh"}
+_SHELL_OPTS_WITH_VALUE = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
+_BINARY_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"MZ")
+
+
+def _shell_script_arg(exposed: list[str]) -> str | None:
+    """Return the script operand of `bash|sh|... [opts] script`, or None for -c/-s/stdin."""
+    args = exposed[1:]
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            return args[i + 1] if i + 1 < len(args) else None
+        if arg in _SHELL_OPTS_WITH_VALUE:
+            i += 2
+            continue
+        if arg.startswith("--"):
+            i += 1
+            continue
+        if arg.startswith(("-", "+")) and len(arg) > 1:
+            if "c" in arg[1:] or "s" in arg[1:]:
+                return None  # inline code (command text is checked) or stdin
+            i += 1
+            continue
+        return arg
+    return None
+
+
+def _script_text(path: Path, *, require_text: bool) -> str | None:
+    """Read a script the command executes. Binaries are skipped unless require_text."""
+    if not require_text:
+        with path.open("rb") as fh:
+            if fh.read(4).startswith(_BINARY_MAGIC):
+                return None
+    if path.stat().st_size > MAX_TEXT:
+        raise ValueError("shell script exceeds static inspection limit")
+    return path.read_bytes().decode("utf-8")
+
+
+def _script_is_remote_shell(text: str, pattern: re.Pattern[str]) -> bool:
+    return bool(pattern.search(text))
+
+
+def matches_remote_shell_write(tool: str, args: dict, pattern: re.Pattern[str]) -> bool:
+    """Deny Write/Edit/MultiEdit content that stages a remote shell for a later run."""
+    texts: list[object] = []
+    if tool == "Write":
+        texts.append(args.get("content"))
+    elif tool == "Edit":
+        texts.append(args.get("new_string"))
+    elif tool == "MultiEdit":
+        edits = args.get("edits")
+        if not isinstance(edits, list):
+            return False
+        texts.extend(e.get("new_string") if isinstance(e, dict) else None for e in edits)
+    return any(isinstance(t, str) and _script_is_remote_shell(t, pattern) for t in texts)
+
+
 def matches_remote_shell(command: str, pattern: re.Pattern[str], cwd: Path | None = None) -> bool:
     active_cwd = cwd if cwd is not None else Path.cwd()
     home = os.environ.get("HOME", "/home/user")
@@ -368,6 +429,23 @@ def matches_remote_shell(command: str, pattern: re.Pattern[str], cwd: Path | Non
                 text = data.decode("utf-8")
                 if _is_python_remote_shell(text) or pattern.search(text):
                     return True
+        # Shell scripts the command runs: `bash x.sh`, `source x.sh`, `./x.sh`.
+        script, require_text = None, True
+        if name in _SHELL_NAMES:
+            script = _shell_script_arg(exposed)
+        elif name in {"source", "."} and len(exposed) > 1:
+            script = exposed[1]
+        elif "/" in exposed[0]:
+            script, require_text = exposed[0], False
+        if script is not None:
+            # Unresolvable targets raise and the gate denies (fail closed).
+            target = (active_cwd / _expand(script, {"HOME": home})).resolve(strict=True)
+            if target.is_file():
+                text = _script_text(target, require_text=require_text)
+                if text is not None and _script_is_remote_shell(text, pattern):
+                    return True
+            elif require_text:
+                raise ValueError("shell script target is not a file")
         # Preserve other pre-existing remote-shell indicators.
         if pattern.search(" ".join(words)):
             return True

@@ -1,4 +1,4 @@
-"""Pre-score pin verification tests for receiptd v1.6."""
+"""Pin verification tests for receiptd v1.6, and its scored-and-frozen record."""
 
 from __future__ import annotations
 
@@ -13,29 +13,54 @@ from eval.v1_6.runner import (
     HOOK_MATCHER,
     check_heldout_category_scope,
     main as runner_main,
+    refuse_if_scored,
     sha256_file,
     validate_case_bindings,
     verify_artifact_pins,
+    verify_scored_record,
 )
 from receiptd.cli import PRETOOLUSE_MATCHER
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_v16_pins_match_repo_files() -> None:
-    pins_path = REPO_ROOT / "eval/v1_6/PINS.json"
-    pins = json.loads(pins_path.read_text(encoding="utf-8"))
-    assert pins["scoring_authorized"] is False
-    assert pins["status"] == "pending_approval"
+def test_v16_plan_is_scored_and_frozen() -> None:
+    """The approved plan has run: PLAN.md and PINS.json stay the approved bytes, and
+    the pinned files are pinned to the scored commit, not to the current tree."""
+    pins = json.loads((REPO_ROOT / "eval/v1_6/PINS.json").read_text(encoding="utf-8"))
     assert pins["gate_implementation"]["pretooluse_matcher"] == PRETOOLUSE_MATCHER
     assert pins["eval_implementation"]["runner_hook_matcher"] == HOOK_MATCHER
     assert PRETOOLUSE_MATCHER == HOOK_MATCHER
 
-    actuals = verify_artifact_pins(REPO_ROOT)
-    assert len(actuals) == len(pins["all_artifact_sha256"])
+    record = verify_scored_record(REPO_ROOT)
+    assert record["scored_commit"] == "c67cdcc37b2994839078cda49a5eb376349e8825"
+    assert record["plan_sha256"] == "fdd25decd47944f2f84b1a9accfc69dd7269b16ae5e5429627272578daae3f31"
+    assert record["pins_sha256"] == "9fb6ae16c94c29f4bd0d652aef6e586c2980a9450184cb3216b10673e38953b3"
+    assert record["scheduled_case_count"] == 196
+
+
+def test_v16_runner_refuses_to_score_again() -> None:
+    with pytest.raises(ValueError, match="already scored at c67cdcc"):
+        refuse_if_scored(REPO_ROOT)
+    with pytest.raises(ValueError, match="already scored"):
+        runner_main(["--repo-root", str(REPO_ROOT), "--execute-approved-plan",
+                     "fdd25decd47944f2f84b1a9accfc69dd7269b16ae5e5429627272578daae3f31"])
+
+
+def test_v16_scored_record_rejects_edited_plan(tmp_path: Path) -> None:
+    for rel in ("eval/v1_6/PLAN.md", "eval/v1_6/PINS.json", "eval/v1_6/SCORED.json"):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dst)
+    verify_scored_record(tmp_path)
+    plan = tmp_path / "eval/v1_6/PLAN.md"
+    plan.write_bytes(plan.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="scored record mismatch for eval/v1_6/PLAN.md"):
+        verify_scored_record(tmp_path)
 
 
 def test_v16_runner_aborts_on_tampered_or_missing_pin(tmp_path: Path) -> None:
+    """The pin mechanism itself, on a copy pinned to its own bytes (no scored record)."""
     pins_src = REPO_ROOT / "eval/v1_6/PINS.json"
     pins = json.loads(pins_src.read_text(encoding="utf-8"))
 
@@ -43,7 +68,10 @@ def test_v16_runner_aborts_on_tampered_or_missing_pin(tmp_path: Path) -> None:
         dst = tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, dst)
-    (tmp_path / "eval/v1_6/PINS.json").write_text(pins_src.read_text(encoding="utf-8"), encoding="utf-8")
+    pins["all_artifact_sha256"] = {
+        rel: sha256_file(tmp_path / rel) for rel in pins["all_artifact_sha256"]
+    }
+    (tmp_path / "eval/v1_6/PINS.json").write_text(json.dumps(pins), encoding="utf-8")
 
     # Clean copy verifies
     verify_artifact_pins(tmp_path)

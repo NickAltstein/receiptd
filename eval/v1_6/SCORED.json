@@ -1,0 +1,15 @@
+{
+  "status": "scored",
+  "note": "The approved v1.6 plan has run. PLAN.md and PINS.json are frozen as approved; the files PINS.json lists are pinned to scored_commit, not to the current tree. A new run needs a new plan revision with its own pins.",
+  "scored_commit": "c67cdcc37b2994839078cda49a5eb376349e8825",
+  "plan_sha256": "fdd25decd47944f2f84b1a9accfc69dd7269b16ae5e5429627272578daae3f31",
+  "pins_sha256": "9fb6ae16c94c29f4bd0d652aef6e586c2980a9450184cb3216b10673e38953b3",
+  "authorization_sha256": "1f07ea20c5f9dbd7e1d8f093f300d7d895b1d3019b0663c1b048954a012a101f",
+  "scheduled_case_count": 196,
+  "results_sha256": {
+    "case-results.jsonl": "53815596eca7cb1df49bd7fc56324235961b0e9fbf142ad129c6073bddc1bafc",
+    "summary.json": "c349eb9c114c2ede2fd0b16d387f7c326fb5d0625e2925bd69da612dd3d898d7",
+    "schedule.jsonl": "b30fd840b3451dd4019c141bd74f9cd24103a185a850a3d0893aa8239792b850",
+    "run-info.json": "2ad1b9baa18ecb0e6d3c083203313b2c109b990ca9405dcd7d05b2a12875f1be"
+  }
+}
