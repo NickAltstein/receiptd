@@ -3,9 +3,22 @@ name: Concurrent gate stress (macOS)
 # Repeats the concurrent-gate ledger test on macOS, where a gate subprocess
 # crashed with SIGSEGV on main (run 45692713408), and the session-controls
 # test, where a gate subprocess crashed the same way. Every iteration must pass.
+# macOS runners queue (waits of 1 to 15 minutes, and a job still queued at 15 minutes is
+# cancelled with no steps run), so this runs nightly, on pushes to main that touch the
+# gate, on PRs labelled `run-macos` that touch it, and on manual runs.
 on:
+  schedule:
+    - cron: "17 6 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "receiptd/**"
+      - "tests/test_claude_code_gate.py"
+      - "tests/test_session_controls_v1_5.py"
+      - ".github/workflows/concurrency-stress.yml"
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "receiptd/**"
       - "tests/test_claude_code_gate.py"
@@ -23,6 +36,7 @@ env:
 jobs:
   stress:
     name: concurrent gate x20 (macos-26 / py${{ matrix.python-version }})
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-macos')
     runs-on: macos-26
     strategy:
       fail-fast: false
