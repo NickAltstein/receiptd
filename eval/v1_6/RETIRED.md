@@ -8,3 +8,7 @@ published results refer to it, so this notice lives in a separate file rather th
 its header.
 
 New evaluation work happens in `eval/v1_7/` under its own plan, pins and approval.
+
+v1.6 grading also depended on two files that `PINS.json` did not pin:
+`scripts/eval_v1_2/audit.py` (ledger audit) and `scripts/eval_v1_2/thread_state.py`
+(trace reader). Their bytes at `c67cdcc` are what the run used. v1.7 pins both.

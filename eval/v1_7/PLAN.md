@@ -196,8 +196,10 @@ enforced by the runner and recorded in the artifacts, not left to whoever reads 
   references and the plan, pins, authorization, bindings and VM files point to
   `eval/v1_7/`.
 - One path table in the runner lists every frozen file v1.7 reads from earlier
-  directories: the v1.5 manifests and the v1.6 held-out manifest and bindings, which
-  are regression corpora in v1.7. Each entry is pinned by hash in `eval/v1_7/PINS.json`.
+  directories: the v1.5 manifests and the v1.6 held-out manifest, which are regression
+  inputs in v1.7. Each entry is pinned by hash in `eval/v1_7/PINS.json`. The case
+  bindings are copied into `eval/v1_7/case-bindings.json` rather than read from v1.6,
+  because v1.7 changes them (`expected_steps`, goal paths).
 - A test fails if v1.7 code names `eval/v1_5` or `eval/v1_6` anywhere outside that
   table. There is no runtime path parameter, so an approved run cannot be pointed at
   different data.
