@@ -80,7 +80,9 @@ jobs:
     name: pytest (macos-26 / py3.12)
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-macos')
     runs-on: macos-26
-    timeout-minutes: 5
+    # Execution time, not queue time: runs took 1-3 minutes, and a cold pip cache can
+    # pass 5, which would turn a slow install into a red job.
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
