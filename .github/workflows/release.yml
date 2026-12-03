@@ -3,6 +3,12 @@ name: Release evidence
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild and attest (for example v1.3.0)
+        required: true
+        type: string
 
 permissions: {}
 
@@ -11,6 +17,8 @@ jobs:
     name: Build distributions and attest provenance
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
     permissions:
       contents: write
       id-token: write
@@ -20,7 +28,7 @@ jobs:
       - name: Checkout the release tag
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ env.RELEASE_TAG }}
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -28,8 +36,6 @@ jobs:
           python-version: "3.12"
 
       - name: Require tag to match package version
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           python - <<'PY'
           import os
@@ -80,7 +86,6 @@ jobs:
       - name: Attach distributions and evidence to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           python scripts/release_evidence.py check-existing-pypi dist
           gh release upload "$RELEASE_TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"

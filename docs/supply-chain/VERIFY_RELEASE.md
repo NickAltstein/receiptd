@@ -1,8 +1,16 @@
 # Check release evidence
 
-The `release.yml` workflow runs when a GitHub release is published. It builds one sdist and wheel from the release tag, writes `SHA256SUMS`, creates two CycloneDX 1.6 documents, requests GitHub build-provenance attestations, and attaches the distributions and evidence to the release page. Only after that run succeeds does `publish.yml` download its `release-evidence` artifact, check the hashes, stage the same wheel and sdist bytes, and upload those files to PyPI. `publish.yml` does not build a second wheel.
+The `release.yml` workflow runs when a GitHub release is published. It builds one sdist and wheel from the release tag, writes `SHA256SUMS`, creates two CycloneDX 1.6 documents, requests GitHub build-provenance attestations, and attaches the distributions and evidence to the release page. Only after a release-triggered run succeeds does `publish.yml` download its `release-evidence` artifact, check the hashes, stage the same wheel and sdist bytes, and upload those files to PyPI. `publish.yml` does not build a second wheel.
 
 The GitHub release becomes public before the PyPI upload. Its PyPI link can be unavailable until the evidence workflow and publisher finish; if evidence fails, PyPI publication does not start. Rerunning the evidence workflow replaces release assets with the newly checked build. If that version is already on PyPI, a different wheel or sdist digest stops replacement.
+
+If no evidence run exists for an already published release, dispatch one with its existing tag:
+
+```bash
+gh workflow run release.yml -f tag=v1.3.0
+```
+
+This rebuilds from the tag, attests the artifacts, and attaches them to the release. It does **not** publish to PyPI: `publish.yml` accepts only a successful evidence run whose trigger event is `release`. If PyPI never received the version, the release must be republished to generate a new release event, or the attested artifacts must be published through an authorized manual process. Dispatching evidence alone does not repair a missing PyPI publication.
 
 From a checkout of the release tag, download the release assets (set `TAG` to the release you are checking):
 
