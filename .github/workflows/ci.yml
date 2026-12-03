@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    # `labeled` so adding `run-macos` to an open PR starts the macOS job.
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,13 +48,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One pinned macOS job: two macos-latest jobs doubled the chance of a job
-        # cancelled before any runner picked it up, without testing anything extra.
         os: [ubuntu-latest]
         python-version: ["3.11", "3.12"]
-        include:
-          - os: macos-26
-            python-version: "3.12"
     timeout-minutes: 5
 
     steps:
@@ -65,6 +63,36 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run pytest
+        run: pytest -v
+
+  # macOS runners queue: waits have ranged from 1 to 15 minutes, and a job still queued
+  # at 15 minutes is cancelled with no steps run. So the macOS job runs on every push to
+  # main, on PRs labelled `run-macos`, and on manual runs, not on every PR push. Every
+  # merged commit still gets macOS coverage.
+  test-macos:
+    name: pytest (macos-26 / py3.12)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-macos')
+    runs-on: macos-26
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The v1.5 pin test reads files from the scored commit.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Install dependencies
         run: |
