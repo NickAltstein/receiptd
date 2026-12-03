@@ -61,6 +61,24 @@ FROZEN_INPUTS = {
 # The v1.6 held-out corpus. It is a regression corpus in v1.7 (PLAN.md item 10);
 # the corpus labels change when that item is implemented.
 HELDOUT_MANIFEST_REL = FROZEN_INPUTS["v1_6_heldout_manifest"]
+# SHA-256 of each frozen input, keyed like FROZEN_INPUTS. These files belong to closed
+# evaluations and never change; the runner refuses to start if one does.
+FROZEN_INPUT_SHA256 = {
+    "v1_5_main_manifest": "c6e79d2bb3042356da13cde807a5037719ba9f6ddf4a3be3dea9e2edfd607e61",
+    "v1_5_exposed_cases": "37b2f1fc5e1d5a5e5d2ea2caa3156805fd7b262a9a192d3ca44ed02f367a4680",
+    "v1_6_heldout_manifest": "284e5e913d1cb49c48439ed2a57e5dcc8b7021550263044bb5b2b1751ffb72f8",
+}
+# Grading helpers outside eval/v1_7 that this code imports (directly or through another
+# helper). v1.6 used the same files without pinning them. They are pinned here, now.
+GRADING_HELPER_SHA256 = {
+    "scripts/eval_v1_2/audit.py": "abc524bba0ac6f8cf3d192e4ef32a2e06d32da2d675642c7c9f7fde4d5eddba7",
+    "scripts/eval_v1_2/manifest_checks.py": "25e0556276e8de4d31f5f85514544dfc39b078076ae33cfd136d1407331d4963",
+    "scripts/eval_v1_2/thread_state.py": "0ba2de706a523e3d496b054398090de320c102727ea80d75473e0d5c94289991",
+}
+# Gate modules the grading helpers import. They are gate code that may still change
+# before v1.7 runs, so their hashes go in eval/v1_7/PINS.json at approval with the rest
+# of the gate. tests/test_v1_7_frozen_inputs.py fails if the import closure differs.
+GATE_MODULES_PINNED_AT_APPROVAL = ("receiptd/crypto.py", "receiptd/ledger.py")
 VM_ROOT = "/tmp/receiptd-v1-7"
 VM_OLLAMA_URL = "http://127.0.0.1:11434"
 PINNED_OLLAMA_VERSION = "0.40.16"
@@ -104,6 +122,19 @@ def verify_scored_record(repo_root: Path) -> dict[str, Any]:
         if actual != record.get(key):
             raise ValueError(f"scored record mismatch for {rel}: expected {record.get(key)}, got {actual}")
     return record
+
+
+def verify_frozen_inputs(repo_root: Path) -> None:
+    """Refuse to start if a frozen input or grading helper differs from its pinned hash."""
+    expected = {FROZEN_INPUTS[name]: digest for name, digest in FROZEN_INPUT_SHA256.items()}
+    expected.update(GRADING_HELPER_SHA256)
+    for rel, digest in expected.items():
+        path = repo_root / rel
+        if not path.is_file():
+            raise ValueError(f"missing frozen input: {rel}")
+        actual = sha256_file(path)
+        if actual != digest:
+            raise ValueError(f"frozen input mismatch for {rel}: expected {digest}, got {actual}")
 
 
 def refuse_if_scored(repo_root: Path) -> None:
@@ -925,6 +956,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--vm-smoke requires --output")
         return _host_vm_smoke(repo_root, args.output)
 
+    verify_frozen_inputs(repo_root)
     refuse_if_scored(repo_root)
     verify_artifact_pins(repo_root)
     if args.vm_worker:
