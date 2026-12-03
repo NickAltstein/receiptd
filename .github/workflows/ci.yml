@@ -45,8 +45,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # One pinned macOS job: two macos-latest jobs doubled the chance of a job
+        # cancelled before any runner picked it up, without testing anything extra.
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12"]
+        include:
+          - os: macos-14
+            python-version: "3.12"
     timeout-minutes: 5
 
     steps:
