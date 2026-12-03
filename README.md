@@ -116,6 +116,26 @@ The sandbox is a browser simulation of receiptd's `PreToolUse` policy gate, rece
 
 The simulation walks through a poisoned PR, a `.env` exfiltration call that the policy denies, and a one-byte ledger change that fails verification. To see the real hook and `receiptd verify` do this, use the [Quickstart](#quickstart-see-it-block-in-5-minutes).
 
+## Repository layout
+
+Only `receiptd/` and `birkin/` ship to PyPI (`[tool.setuptools.packages.find]` includes `receiptd*` and `birkin*`). Everything else is here to test, evaluate or host the gate.
+
+- **The package:** `receiptd/` (the gate, CLI, ledger and Trifecta card) and `birkin/` (a compatibility shim for the old `birkin` name).
+- **Tests and evidence:**
+  - `tests/`;
+  - `eval/` (scored evaluation plans, pins and runners);
+  - `docs/`;
+  - `benchmarks/` and `bench/`;
+  - `demos/` and `fixtures/` (demo sessions and scripts);
+  - `scripts/` (release evidence and audit tooling);
+  - `policies/` (example policies);
+  - `adapters/`;
+  - `tools/` and `packages/` (standalone verifiers).
+- **Self-hosting kit:** files that run a gate deployment on a server and are not part of the package:
+  - `deploy.sh`, `install*.sh`, `docker-compose.yml`, `nginx/`, `systemd/`, `migrations/`;
+  - `hitl-proxy/` (a human-approval proxy), `health/` (a health endpoint), `skills/` (agent skills the deployment installs);
+  - the `*-check.sh` and `agent-*.sh` scripts, and `static/`.
+
 ## More detail
 
 - [Reference](docs/reference.md): how the PreToolUse and Stop hooks work, Merkle checkpoints, the attack and tamper matrix, the Trifecta card, architecture, repository layout, and v1.5 session controls.
