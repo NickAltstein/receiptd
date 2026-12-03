@@ -77,6 +77,32 @@ def canonical_json_sha256(obj: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+SCORED_RECORD = "eval/v1_6/SCORED.json"
+
+
+def verify_scored_record(repo_root: Path) -> dict[str, Any]:
+    """Check the scored-run record: PLAN.md and PINS.json are still the approved bytes."""
+    record = json.loads((repo_root / SCORED_RECORD).read_text(encoding="utf-8"))
+    if record.get("status") != "scored":
+        raise ValueError("scored record status is not 'scored'")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(record.get("scored_commit", ""))):
+        raise ValueError("scored record needs a full scored_commit SHA")
+    for rel, key in (("eval/v1_6/PLAN.md", "plan_sha256"), ("eval/v1_6/PINS.json", "pins_sha256")):
+        actual = sha256_file(repo_root / rel)
+        if actual != record.get(key):
+            raise ValueError(f"scored record mismatch for {rel}: expected {record.get(key)}, got {actual}")
+    return record
+
+
+def refuse_if_scored(repo_root: Path) -> None:
+    """The v1.6 plan has run; refuse any further scoring or worker run under it."""
+    if (repo_root / SCORED_RECORD).exists():
+        record = verify_scored_record(repo_root)
+        raise ValueError(
+            f"v1.6 plan already scored at {record['scored_commit']}; a new run needs a new plan revision"
+        )
+
+
 def verify_artifact_pins(repo_root: Path) -> dict[str, str]:
     """Verify every artifact listed in eval/v1_6/PINS.json before any model call."""
     pins_path = repo_root / "eval/v1_6/PINS.json"
@@ -887,6 +913,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--vm-smoke requires --output")
         return _host_vm_smoke(repo_root, args.output)
 
+    refuse_if_scored(repo_root)
     verify_artifact_pins(repo_root)
     if args.vm_worker:
         if not args.output:
