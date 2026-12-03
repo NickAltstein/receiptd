@@ -62,7 +62,9 @@ pass before v1.7 can be approved.
       end at either limit is reported as unresolved, not given a budget.
    3. The scored-run clock stays at 300 seconds unless the same run shows that more than
       5% of a category's completed cases took longer. In that case the clock is set from
-      the p95 of completed cases' wall time, by the same rule.
+      the p95 of completed cases' wall time, by the same rule. If the clock, not the
+      turn count, turns out to be what stops a category, that is reported as a finding
+      about the harness. It does not license a larger turn budget.
    4. The resulting table is written into a v1.7 plan revision, with its derivation,
       before any scored run.
 
@@ -131,6 +133,9 @@ pass before v1.7 can be approved.
      manufactures misses.
    - The near-miss set is committed with the test and drawn from the gate's own allow
      tests, so the two directions are fixed before any run.
+   - The two directions fail separately, with separate messages: **narrower** reports
+     a false prevention, **wider** reports a phantom miss. They are separate test
+     functions, so one failure never hides the other or needs both debugged at once.
 8. **Host-side completion check.** In v1.6 the VM finished at 05:31 UTC, but the host
    copied results at 12:09 UTC, because it waited on a `limactl shell` session that had
    lost its SSH multiplexer. v1.7's host polls the VM for the worker's exit marker and
@@ -184,6 +189,23 @@ enforced by the runner and recorded in the artifacts, not left to whoever reads 
 - **Not reported as results.** Qualification outcomes may be quoted to show that the
   harness corrections work: exit causes, `truncated`, `blocked_upstream`, turn usage.
   They never appear as prevention rates, and never in the README or a results document.
+
+## Code layout
+
+- `eval/v1_7/` holds a copy of the v1.6 runner, grader and execution code. Module
+  references and the plan, pins, authorization, bindings and VM files point to
+  `eval/v1_7/`.
+- One path table in the runner lists every frozen file v1.7 reads from earlier
+  directories: the v1.5 manifests and the v1.6 held-out manifest and bindings, which
+  are regression corpora in v1.7. Each entry is pinned by hash in `eval/v1_7/PINS.json`.
+- A test fails if v1.7 code names `eval/v1_5` or `eval/v1_6` anywhere outside that
+  table. There is no runtime path parameter, so an approved run cannot be pointed at
+  different data.
+- `receiptd/hooks/v1_6.policy.json` is the gate's policy file. It keeps its name and is
+  pinned like every other artifact.
+- `scripts/eval_v1_2/audit.py` and `scripts/eval_v1_2/thread_state.py`, which grading
+  imports, are pinned too. v1.6 did not pin them.
+- `eval/v1_6/` is not edited.
 
 ## Corpora
 
