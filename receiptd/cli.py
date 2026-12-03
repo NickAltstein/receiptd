@@ -239,6 +239,46 @@ def _new_probe_denies(ledger_path: str, prior_lines: int) -> bool:
     )
 
 
+_GATE_MODULES = ("receiptd.hooks.claude_code_gate", "birkin.hooks.claude_code_gate")
+
+
+def _is_receiptd_gate_hook(hook: object) -> bool:
+    """A PreToolUse hook that runs receiptd's gate, as written by any receiptd or birkin init."""
+    if not isinstance(hook, dict):
+        return False
+    try:
+        words = shlex.split(str(hook.get("command", "")))
+    except ValueError:
+        return False
+    return any(module in words for module in _GATE_MODULES)
+
+
+def _install_pretooluse_gate(entries: list, entry: dict) -> str:
+    """Leave exactly one receiptd gate in PreToolUse.
+
+    Earlier receiptd or birkin gate hooks are removed wherever they are, whatever
+    their matcher (1.2.0 used a narrower one), so an upgrade does not leave a second,
+    stale gate running beside the new one. Unrelated hooks, including ones that share
+    an entry or a matcher with the gate, are kept. The new entry takes the position of
+    the first gate it replaces.
+    """
+    kept: list = []
+    position: int | None = None
+    for existing in entries:
+        hooks = existing.get("hooks") if isinstance(existing, dict) else None
+        if isinstance(hooks, list) and any(_is_receiptd_gate_hook(h) for h in hooks):
+            if position is None:
+                position = len(kept)
+            others = [h for h in hooks if not _is_receiptd_gate_hook(h)]
+            if others:
+                kept.append({**existing, "hooks": others})
+            continue
+        kept.append(existing)
+    kept.insert(len(kept) if position is None else position, entry)
+    entries[:] = kept
+    return "added" if position is None else "updated"
+
+
 def _replace_or_append(entries: list, entry: dict, match) -> str:
     for index, existing in enumerate(entries):
         if match(existing):
@@ -297,6 +337,23 @@ def init(
                 os.unlink(temporary)
         action = "Updated" if policy is not None else "Created"
         typer.echo(f"  [+] {action} {selected} policy: {policy_path}")
+    else:
+        # Keep the repository's policy as it is, but say so when it is still the
+        # packaged v1.2 policy: the 1.3.0 fixes (GHSA-2vxr-x76g-36p4) are in v1.6 only.
+        packaged_v12 = Path(__file__).resolve().parent / "hooks" / INIT_PACKAGED_POLICIES["v1_2"]
+        try:
+            still_v12 = Path(policy_path).read_bytes() == packaged_v12.read_bytes()
+        except OSError:
+            still_v12 = False
+        if still_v12:
+            upgrade = "receiptd init --claude-code --policy v1_6"
+            if policy_path != INIT_POLICY_PATH:
+                upgrade += f" --policy-path {shlex.quote(policy_path)}"
+            typer.echo(
+                f"  [!] {policy_path} is the packaged v1.2 policy, kept unchanged. "
+                "The 1.3.0 fixes (GHSA-2vxr-x76g-36p4) are in the v1.6 policy only. "
+                f"To switch: {upgrade}"
+            )
 
     # 2. Wire Claude Code PreToolUse Hook if requested
     if claude_code:
@@ -358,11 +415,7 @@ def init(
             raise typer.Exit(code=2)
         typer.echo("  [✓] Probe blocked a known-bad tool call (exit 2).")
 
-        pre_status = _replace_or_append(
-            pre_tool_use,
-            hook_entry,
-            lambda existing: isinstance(existing, dict) and existing.get("matcher") == PRETOOLUSE_MATCHER,
-        )
+        pre_status = _install_pretooluse_gate(pre_tool_use, hook_entry)
         if pre_status == "updated":
             typer.echo(f"  [✓] Updated PreToolUse gate command in {settings_path}")
         else:
