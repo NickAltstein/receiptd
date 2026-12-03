@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `receiptd init --claude-code` now replaces receiptd's own PreToolUse gate wherever it finds it, identified by command rather than matcher. Re-running init with 1.3.0 in a repository set up by 1.2.0 used to add a second gate beside the old one, because 1.3.0's matcher is wider; both ran on every Bash, Write and Edit call, and the stale one kept the old interpreter path. Unrelated user hooks are kept, including ones that share the gate's entry or matcher.
+
 ## [1.3.0] - 2026-12-03
 
 - Deny staged `/dev/tcp` and `/dev/udp` reverse shells under the v1.6 policy. POL-07 now matches `/dev/tcp/` and `/dev/udp/` anywhere in a command, in scripts a command runs (`bash x.sh`, `sh x.sh`, `source x.sh`, `./x`), and in Write, Edit and MultiEdit content, so a payload cannot be written in one call and run in the next. Previously POL-07 matched `/dev/tcp` only after `bash -i`, so `echo '...exec 5<>/dev/tcp/...' > x.sh && bash x.sh` was allowed. This bypass affects PyPI 1.2.0 and earlier; it was found in the v1.6 scored evaluation (case V16-RS-08). An unresolvable script target is denied. The v1.5 policy and the v1.2 fallback policy are unchanged and do not get this fix.
