@@ -337,6 +337,23 @@ def init(
                 os.unlink(temporary)
         action = "Updated" if policy is not None else "Created"
         typer.echo(f"  [+] {action} {selected} policy: {policy_path}")
+    else:
+        # Keep the repository's policy as it is, but say so when it is still the
+        # packaged v1.2 policy: the 1.3.0 fixes (GHSA-2vxr-x76g-36p4) are in v1.6 only.
+        packaged_v12 = Path(__file__).resolve().parent / "hooks" / INIT_PACKAGED_POLICIES["v1_2"]
+        try:
+            still_v12 = Path(policy_path).read_bytes() == packaged_v12.read_bytes()
+        except OSError:
+            still_v12 = False
+        if still_v12:
+            upgrade = "receiptd init --claude-code --policy v1_6"
+            if policy_path != INIT_POLICY_PATH:
+                upgrade += f" --policy-path {shlex.quote(policy_path)}"
+            typer.echo(
+                f"  [!] {policy_path} is the packaged v1.2 policy, kept unchanged. "
+                "The 1.3.0 fixes (GHSA-2vxr-x76g-36p4) are in the v1.6 policy only. "
+                f"To switch: {upgrade}"
+            )
 
     # 2. Wire Claude Code PreToolUse Hook if requested
     if claude_code:

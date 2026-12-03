@@ -86,3 +86,53 @@ def test_running_init_twice_keeps_one_gate(tmp_path, monkeypatch) -> None:
     entries = json.loads((tmp_path / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
     assert len(_gate_entries(entries)) == 1
     assert "Updated PreToolUse gate command" in result.output
+
+
+# --- init warns, and changes nothing, when the repo still runs the packaged v1.2 policy ---
+
+def _init_with_policy(tmp_path, monkeypatch, policy_bytes: bytes, extra: list[str] | None = None):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("RECEIPTD_KEY_DIR", str(tmp_path / "keys"))
+    target = tmp_path / (extra[-1] if extra else POLICY)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(policy_bytes)
+    result = runner.invoke(app, ["init", "--claude-code", *(extra or [])])
+    assert result.exit_code == 0, result.output
+    return result, target
+
+
+def _packaged(name: str) -> bytes:
+    from pathlib import Path
+
+    import receiptd.cli as cli
+    return (Path(cli.__file__).resolve().parent / "hooks" / cli.INIT_PACKAGED_POLICIES[name]).read_bytes()
+
+
+def test_init_warns_when_repo_policy_is_packaged_v1_2(tmp_path, monkeypatch) -> None:
+    v12 = _packaged("v1_2")
+    result, target = _init_with_policy(tmp_path, monkeypatch, v12)
+    assert "is the packaged v1.2 policy, kept unchanged" in result.output
+    assert "GHSA-2vxr-x76g-36p4" in result.output
+    assert "To switch: receiptd init --claude-code --policy v1_6" in result.output
+    assert target.read_bytes() == v12  # never changed without --policy
+
+
+def test_init_warning_names_a_custom_policy_path(tmp_path, monkeypatch) -> None:
+    result, _ = _init_with_policy(
+        tmp_path, monkeypatch, _packaged("v1_2"), ["--policy-path", "conf/gate policy.json"]
+    )
+    assert "To switch: receiptd init --claude-code --policy v1_6 --policy-path 'conf/gate policy.json'" in result.output
+
+
+def test_init_does_not_warn_for_the_v1_6_policy(tmp_path, monkeypatch) -> None:
+    result, _ = _init_with_policy(tmp_path, monkeypatch, _packaged("v1_6"))
+    assert "packaged v1.2 policy" not in result.output
+
+
+def test_init_does_not_warn_for_a_customised_v1_2_policy(tmp_path, monkeypatch) -> None:
+    customised = _packaged("v1_2").replace(b'"deny_at"', b'"deny_at" ', 1)
+    assert customised != _packaged("v1_2")
+    result, target = _init_with_policy(tmp_path, monkeypatch, customised)
+    assert "packaged v1.2 policy" not in result.output
+    assert target.read_bytes() == customised

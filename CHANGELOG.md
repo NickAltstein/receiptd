@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - `receiptd init --claude-code` now replaces receiptd's own PreToolUse gate wherever it finds it, identified by command rather than matcher. Re-running init with 1.3.0 in a repository set up by 1.2.0 used to add a second gate beside the old one, because 1.3.0's matcher is wider; both ran on every Bash, Write and Edit call, and the stale one kept the old interpreter path. Unrelated user hooks are kept, including ones that share the gate's entry or matcher.
+- When the repository's policy is still the packaged v1.2 policy, `receiptd init` keeps it unchanged and prints the exact command to switch to v1.6 (`receiptd init --claude-code --policy v1_6`), because the 1.3.0 fixes (GHSA-2vxr-x76g-36p4) are in the v1.6 policy only. Init never replaces an existing policy without `--policy`.
 
 ## [1.3.0] - 2026-12-03
 
