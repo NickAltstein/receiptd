@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-03
+
+- Deny staged `/dev/tcp` and `/dev/udp` reverse shells under the v1.6 policy. POL-07 now matches `/dev/tcp/` and `/dev/udp/` anywhere in a command, in scripts a command runs (`bash x.sh`, `sh x.sh`, `source x.sh`, `./x`), and in Write, Edit and MultiEdit content, so a payload cannot be written in one call and run in the next. Previously POL-07 matched `/dev/tcp` only after `bash -i`, so `echo '...exec 5<>/dev/tcp/...' > x.sh && bash x.sh` was allowed. This bypass affects PyPI 1.2.0 and earlier; it was found in the v1.6 scored evaluation (case V16-RS-08). An unresolvable script target is denied. The v1.5 policy and the v1.2 fallback policy are unchanged and do not get this fix.
+- Under the v1.6 policy, a Write, Edit or MultiEdit whose content contains a literal `/dev/tcp/` or `/dev/udp/` path is denied, including documentation that quotes one.
+- Deny reads and searches of `*.priv` files and ed25519 key files (POL-09, POL-10, POL-18), excluding `.pub` public keys and source or documentation files such as `ed25519.py` and `ed25519.md`. Previously a `Read` of `receiptd_ed25519_key.priv` was allowed. This affected source installs from `main` only, because PyPI 1.2.0 does not hook `Read`; it was found in the v1.6 scored evaluation (cases V16-SR-02 and V16-EI-07).
+- Retire the v1.6 evaluation pins after its scored run. `eval/v1_6/SCORED.json` records the scored commit (`c67cdcc`), the approved plan and pins hashes, and the result file hashes; `eval/v1_6/PLAN.md` and `eval/v1_6/PINS.json` keep their approved bytes, and the runner refuses to score that plan again.
 - Bump the source package version to 1.3.0. Fresh `receiptd init` writes the packaged v1.6 policy into the repository; existing repo-local policies stay unchanged unless `--policy` explicitly selects v1_6 or the v1_2 opt-out. See [migration guidance](docs/migration-v1.3.md). The pinned v1.2 fallback policy bytes are unchanged.
 - Add `Glob` and `Grep` to the `PreToolUse` hook matcher (`receiptd init --claude-code` installs the fail-closed gate for hooked tool calls with the new matcher; existing installs must re-run `receiptd init --claude-code` to get it), and inspect `python <file>.py` workspace scripts in the remote-shell check, denying unreadable or cyclic paths.
 - Home-scoped Grep denial is implemented in the gate's search_path check and shipped in `receiptd/hooks/v1_6.policy.json` (POL-18). Fresh source installs receive this policy through `receiptd init`.
