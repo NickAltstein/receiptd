@@ -26,7 +26,7 @@ Receiptd is a Claude Code `PreToolUse` hook. It checks each hooked tool call aga
 - **Calls outside the hook path.** `WebFetch`, direct subprocesses, tool calls outside Claude Code, and activity that does not reach `PreToolUse` get no check and no receipt.
 - **What the rules cannot see.** Obfuscated commands and behavior the policy rules cannot observe can pass. The card classifier's own miss rate is measured, not estimated: `receiptd score` against 42 shipped vectors reports 90.9% caught, 0.0% false positive, with the three misses named and kept in the corpus ([SECURITY_EVAL.md](SECURITY_EVAL.md)).
 - **Workflow edits.** Workflow checking compares protected keys visible in edit snippets, so comment-only and descriptive edits can pass. Whole-file workflow writes compare protected YAML values against the current file, and the rule denies when that comparison cannot be made. New workflow files are denied because there is no current file to compare. To allow them for a repository, copy the default policy to a repo-local JSON file, remove `POL-04:WORKFLOW_PROTECTED_KEYS`, and run `receiptd init --claude-code --policy-path path/to/policy.json`. This disables the workflow-key rule for that repository.
-- **A hook that never starts.** Claude Code blocks only when the hook exits 2, so a hook process that cannot start at all does not block the call. `receiptd init` narrows this gap and checks it with a probe; see [Design properties](docs/reference.md#design-properties).
+- **A hook that is not installed or matched.** No hook runs and no receipt exists. `receiptd init` probes the installed interpreter and sets `onFailure: block` for a configured hook that fails; see [Design properties](docs/reference.md#design-properties) and [Claude Code's hook reference](https://code.claude.com/docs/en/hooks).
 - **What a receipt shows.** A receipt does not show which model made the call, and anyone who can read the local signing key can sign new receipts. See [What a receipt does not show](docs/reference.md#what-a-receipt-does-not-show).
 
 ## Quickstart: see it block in 5 minutes
@@ -144,6 +144,8 @@ Only `receiptd/` and `birkin/` ship to PyPI (`[tool.setuptools.packages.find]` i
 - [Receipt format](docs/receipt-format.md) and [threat model](THREAT_MODEL.md).
 - [SIEM export](docs/SIEM_EXPORT.md): OCSF 6003, OTLP spans or a Splunk HEC envelope from any ledger, with collector-side chain rules.
 - [Detection evaluation](SECURITY_EVAL.md): the bypass corpus, its method, and its measured numbers.
+- [Architecture](ARCHITECTURE.md): module map, failure paths, and the decision log with what each choice costs.
+- [One page](docs/HIRING_BRIEF.md): the numbers, the four documents worth reading, and what it does not do.
 - [Changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
 ## License
