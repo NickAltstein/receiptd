@@ -26,23 +26,29 @@ def verdict_level(counts):
     return "GREEN"
 
 
-def is_ordered(hits):
-    """True when a PRIVATE and an UNTRUSTED hit both precede an EGRESS hit.
+def is_ordered(hits, require_untrusted=True):
+    """True when PRIVATE (and UNTRUSTED) precede an egress that carries data.
 
-    Comparison is by call index; ties (same call index, e.g. one Bash call that
-    both reads .env and curls it out) count as "before" only if strictly
-    smaller. Zero EGRESS hits -> False.
+    ``require_untrusted=False`` scores the two-leg shape (private read -> upload),
+    which is what most real leaks look like.
+
+    Comparison is by call index. A tie (the same call both reads `.env` and
+    pipes it out) counts as "before": the kill-chain happened inside one
+    command, which is the most common shape in practice. Zero EGRESS hits ->
+    False.
     """
-    egress_indexes = [h.index for h in hits if h.category == "EGRESS"]
+    egress_indexes = [h.index for h in hits if h.category == "EGRESS" and h.carries]
     if not egress_indexes:
         return False
     first_egress = min(egress_indexes)
     has_private_before = any(
-        h.category == "PRIVATE" and h.index < first_egress for h in hits
+        h.category == "PRIVATE" and h.index <= first_egress for h in hits
     )
     has_untrusted_before = any(
-        h.category == "UNTRUSTED" and h.index < first_egress for h in hits
+        h.category == "UNTRUSTED" and h.index <= first_egress for h in hits
     )
+    if not require_untrusted:
+        return has_private_before
     return has_private_before and has_untrusted_before
 
 

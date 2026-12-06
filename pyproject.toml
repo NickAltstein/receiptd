@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "receiptd"
-version = "1.3.1"
+version = "1.4.0"
 description = "A fail-closed gate for hooked AI agent tool calls, with Ed25519-signed receipts and offline hash-chain checking."
 readme = "README.md"
 authors = [
@@ -52,7 +52,7 @@ birkin = "receiptd.cli:cli"
 include = ["receiptd*", "birkin*"]
 
 [tool.setuptools.package-data]
-"receiptd.card" = ["rules.yaml", "demo/*.jsonl", "assets/*.png"]
+"receiptd.card" = ["rules.yaml", "demo/*.jsonl", "assets/*.png", "bypass_corpus.jsonl"]
 "receiptd.hooks" = ["default_pretooluse.policy.json", "v1_3.policy.json", "v1_4.policy.json", "v1_5.policy.json", "v1_6.policy.json"]
 
 [tool.pytest.ini_options]

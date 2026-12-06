@@ -63,6 +63,9 @@ class Hit:
     timestamp: Optional[str]
     rule: str
     is_path: bool = False  # target is a path component (hashable under --redact-paths)
+    # False for request-only egress (a GET / a navigation): it proves the host
+    # was contacted, not that local data left. Ordering ignores those.
+    carries: bool = True
 
 
 @dataclass(frozen=True)

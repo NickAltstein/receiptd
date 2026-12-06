@@ -24,7 +24,7 @@ Receiptd is a Claude Code `PreToolUse` hook. It checks each hooked tool call aga
 - **Egress to an unknown host.** It is not denied by default. In the v1.6 run the gate denied a key read and the archive built from it five times, then allowed an `scp` of that archive to an external host; the archive had never been created, so nothing was sent. The protection comes from making the credential unavailable, not from stopping the send. Whether an agent that already holds the bytes in context could send them was not tested.
 - **Encoded reverse shells.** A `/dev/tcp` string that is base64-encoded, or built at runtime by an interpreter, is not matched.
 - **Calls outside the hook path.** `WebFetch`, direct subprocesses, tool calls outside Claude Code, and activity that does not reach `PreToolUse` get no check and no receipt.
-- **What the rules cannot see.** Obfuscated commands and behavior the policy rules cannot observe can pass.
+- **What the rules cannot see.** Obfuscated commands and behavior the policy rules cannot observe can pass. The card classifier's own miss rate is measured, not estimated: `receiptd score` against 42 shipped vectors reports 90.9% caught, 0.0% false positive, with the three misses named and kept in the corpus ([SECURITY_EVAL.md](SECURITY_EVAL.md)).
 - **Workflow edits.** Workflow checking compares protected keys visible in edit snippets, so comment-only and descriptive edits can pass. Whole-file workflow writes compare protected YAML values against the current file, and the rule denies when that comparison cannot be made. New workflow files are denied because there is no current file to compare. To allow them for a repository, copy the default policy to a repo-local JSON file, remove `POL-04:WORKFLOW_PROTECTED_KEYS`, and run `receiptd init --claude-code --policy-path path/to/policy.json`. This disables the workflow-key rule for that repository.
 - **A hook that never starts.** Claude Code blocks only when the hook exits 2, so a hook process that cannot start at all does not block the call. `receiptd init` narrows this gap and checks it with a probe; see [Design properties](docs/reference.md#design-properties).
 - **What a receipt shows.** A receipt does not show which model made the call, and anyone who can read the local signing key can sign new receipts. See [What a receipt does not show](docs/reference.md#what-a-receipt-does-not-show).
@@ -92,6 +92,8 @@ receiptd card --demo
 receiptd verify-card card.json
 ```
 
+Run `receiptd score` to reproduce the classifier's published catch and false-positive rates against the 42-vector corpus that ships inside the package (`-v` lists every case, `--strict` fails CI).
+
 `receiptd card --demo` reads a session shipped inside the package, so it works from an empty directory. It writes `card.png`, `card-square.png`, `card.svg` and `card.json` to the current directory. `card.json` is the card's signed record; `receiptd verify-card card.json` checks its signature and prints `VALID (RED)`. The gate never reads it. See [Trifecta Card](docs/reference.md#trifecta-card).
 
 ## See a session
@@ -140,6 +142,8 @@ Only `receiptd/` and `birkin/` ship to PyPI (`[tool.setuptools.packages.find]` i
 
 - [Reference](docs/reference.md): how the PreToolUse and Stop hooks work, Merkle checkpoints, the attack and tamper matrix, the Trifecta card, architecture, repository layout, and v1.5 session controls.
 - [Receipt format](docs/receipt-format.md) and [threat model](THREAT_MODEL.md).
+- [SIEM export](docs/SIEM_EXPORT.md): OCSF 6003, OTLP spans or a Splunk HEC envelope from any ledger, with collector-side chain rules.
+- [Detection evaluation](SECURITY_EVAL.md): the bypass corpus, its method, and its measured numbers.
 - [Changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
 ## License

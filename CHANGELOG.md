@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.0] - 2026-12-05
+
+### Added
+- **Bypass corpus and `receiptd score`.** 42 labelled vectors (33 exfil, 9 benign lookalikes) ship inside the package; the command reports catch rate, near-misses, misses and false positives, writes JSON with `--out`, and fails CI with `--strict`. Measured baseline: 90.9% caught, 0.0% false positive, three named misses. Method and corpus rules in [SECURITY_EVAL.md](SECURITY_EVAL.md).
+- **`receiptd export`**: receipts to OCSF class 6003, OTLP/JSON spans, or a Splunk HEC envelope. Deterministic (pure function of the ledger), hashes only, malformed rows exported as `status_id: 0`. See [docs/SIEM_EXPORT.md](docs/SIEM_EXPORT.md).
+- CI job publishes the scoreboard artifact on every push; a coverage floor is asserted in the test suite.
+
+### Changed
+- **Classifier reads paths inside shell commands** (`cat .env`, `curl -T key.pem`, `--data @/tmp/x`). Previously only `file_path`/`pattern` counted, so any Bash-only exfil was invisible to the PRIVATE leg. One PRIVATE hit per call, deduped against `file_path`.
+- **Ordering counts a same-call read-and-send as ordered** — the one-hop shape is the kill-chain, not a near-miss.
+- **Egress carries data only when it moves bytes** (`carries` on `Hit`): GET/`WebFetch`/navigation prove contact, not transfer, and no longer break kill-chain ordering.
+- Rules v2: credential stores (`.netrc`, `.npmrc`, `.pypirc`, `.docker`, `.kube`, `*.tfstate`, keyrings, history files, Postman environments), `docker push` / `aws s3 cp` / `helm push` as egress, browser-tool navigation as egress.
+- README limitations now quote the measured miss rate instead of adjectives.
+
 ## [Unreleased]
 
 ## [1.3.1] - 2026-12-03

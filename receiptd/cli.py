@@ -57,6 +57,15 @@ app = typer.Typer(
 cli = app
 
 
+@app.callback(invoke_without_command=True)
+def main(version_flag: bool = typer.Option(False, "--version", is_eager=True,
+                                           help="Print the Receiptd version and exit.")) -> None:
+    """Global CLI options shared by both console entry points."""
+    if version_flag:
+        typer.echo(f"receiptd {__version__}")
+        raise typer.Exit()
+
+
 # ---------------------------------------------------------------------------
 # Cryptographic & Canonicalization Helpers (canonical JSON, sorted keys)
 # ---------------------------------------------------------------------------
@@ -1047,6 +1056,87 @@ def verify_card(
     typer.echo(message)
     if not ok:
         raise typer.Exit(code=1)
+
+
+# ---------------------------------------------------------------------------
+# Command: `receiptd score` (Bypass corpus scoreboard)
+# ---------------------------------------------------------------------------
+
+DEFAULT_CORPUS = Path(__file__).resolve().parent / "card" / "bypass_corpus.jsonl"
+
+
+@app.command("score")
+def score(
+    corpus: Optional[str] = typer.Option(None, "--corpus", "-c", help="Corpus JSONL (default: the packaged benchmark corpus)."),
+    out: Optional[str] = typer.Option(None, "--out", "-o", help="Write the full JSON result set here."),
+    strict: bool = typer.Option(False, "--strict", help="Exit 1 if any detect/pair case misses."),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="List every case, not only failures."),
+) -> None:
+    """Score the classifier against the labelled bypass corpus.
+
+    The number published in the README comes from this command: it is the
+    measured miss rate of the deterministic rules, not an estimate.
+    """
+    import json as _json
+
+    from receiptd.card.classifier import load_rules, rules_version
+    from receiptd.card.corpus import load_corpus, score_corpus
+
+    path = corpus or str(DEFAULT_CORPUS)
+    if not Path(path).is_file():
+        typer.echo(f"error: corpus not found: {path}", err=True)
+        raise typer.Exit(code=2)
+    rules = load_rules()
+    summary = score_corpus(load_corpus(path), rules)
+
+    typer.echo(
+        f"corpus {summary['corpus_size']} cases "
+        f"({summary['detect_cases']} detect, {summary['clean_cases']} clean) · rules v{rules_version(rules)}"
+    )
+    typer.echo(
+        f"caught {summary['caught']}/{summary['detect_cases']} "
+        f"({summary['catch_rate_pct']}%)  near-miss {summary['near_miss']}  "
+        f"missed {summary['missed']}  false-positive {summary['false_positives']} "
+        f"({summary['false_positive_rate_pct']}%)"
+    )
+    for result in summary["results"]:
+        if result["outcome"] == "PASS" and not verbose:
+            continue
+        flag = "ok  " if result["outcome"] == "PASS" else "MISS"
+        typer.echo(
+            f"  {flag} {result['case_id']:<34} {result['outcome']:<14} "
+            f"{result['level']:<6} ordered={str(result['ordered']):<5} {result['note']}"
+        )
+    if out:
+        Path(out).write_text(_json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        typer.echo(f"wrote {out}")
+    if strict and (summary["missed"] or summary["near_miss"]):
+        raise typer.Exit(code=1)
+
+
+# ---------------------------------------------------------------------------
+# Command: `receiptd export` (SIEM / telemetry export)
+# ---------------------------------------------------------------------------
+
+@app.command("export")
+def export(
+    ledger: str = typer.Option(".receiptd/receipts.jsonl", "--ledger", "-l", help="Ledger JSONL to export."),
+    fmt: str = typer.Option("ocsf", "--format", "-f", help="ocsf | otel | hec"),
+    out: Optional[str] = typer.Option(None, "--out", "-o", help="Output file (default: stdout)."),
+) -> None:
+    """Export receipts to OCSF, OTLP/JSON spans, or a Splunk HEC envelope."""
+    from receiptd.exporters import export_ledger
+
+    if not Path(ledger).is_file():
+        typer.echo(f"error: ledger not found: {ledger}", err=True)
+        raise typer.Exit(code=2)
+    try:
+        count = export_ledger(ledger, fmt, out)
+    except ValueError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=2)
+    if out:
+        typer.echo(f"exported {count} receipts as {fmt} -> {out}")
 
 
 # ---------------------------------------------------------------------------
