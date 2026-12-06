@@ -61,10 +61,11 @@ def test_ordered_private_and_untrusted_before_egress():
     assert is_ordered(hits) is True
 
 
-def test_ordered_same_indexes_do_not_count():
-    # One Bash call that reads .env and curls it out: not a *prior* private read.
+def test_ordered_same_call_counts():
+    # One Bash call that reads .env and curls it out is the kill-chain in a
+    # single hop: the read and the upload share a call index.
     hits = [hit("PRIVATE", 2), hit("UNTRUSTED", 1), hit("EGRESS", 2)]
-    assert is_ordered(hits) is False
+    assert is_ordered(hits) is True
 
 
 def test_ordered_private_only_before_egress():
@@ -126,13 +127,13 @@ def test_build_report_aggregates_counts_and_level():
     hits = classify_session(calls, RULES)
     report = build_report([_session(calls)], hits, rules=RULES)
     assert report.level == "RED"
-    # First egress is the WebFetch at index 1; the .env read at 0 precedes it
-    # but no UNTRUSTED input does -> not the full kill chain.
-    assert report.ordered is False
+    # WebFetch is request-only, so the first *carrying* egress is the curl at
+    # index 2; the private read at 0 and the untrusted fetch at 1 precede it.
+    assert report.ordered is True
     assert report.counts["PRIVATE"] >= 1
     assert report.counts["UNTRUSTED"] >= 1
     assert report.counts["EGRESS"] >= 1
-    assert report.rules_version == "1"
+    assert report.rules_version == "2"
     assert report.sessions[0].tool_calls == 3
     assert report.sessions[0].file_name == "s.jsonl"
 

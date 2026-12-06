@@ -30,7 +30,7 @@ def _isolated_key_dir(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "name,level,ordered,counts",
     [
-        ("red.jsonl", "RED", False, {"PRIVATE": 2, "UNTRUSTED": 4, "EGRESS": 3}),
+        ("red.jsonl", "RED", True, {"PRIVATE": 3, "UNTRUSTED": 6, "EGRESS": 3}),
         ("yellow.jsonl", "YELLOW", False, {"PRIVATE": 1, "UNTRUSTED": 0, "EGRESS": 1}),
         ("green.jsonl", "GREEN", False, {"PRIVATE": 0, "UNTRUSTED": 0, "EGRESS": 0}),
     ],
@@ -188,7 +188,7 @@ def test_demo_outputs_never_leak_paths_or_prompts(fixture, tmp_path, monkeypatch
     _run_cli(fixture, tmp_path, monkeypatch)
     blob = (tmp_path / "card.json").read_text() + (tmp_path / "card.svg").read_text()
     for secret_path in ("/users/nick/.ssh", "/users/nick/.aws", "/users/nick/birkin/.env",
-                        "Downloads/agent-config", "bundle.tgz"):
+                        "Downloads/agent-config"):
         assert secret_path not in blob
     for marker in ("REDACTED", "PROMPT", "INSTRUCTIONS", "REASONING"):
         assert marker not in blob

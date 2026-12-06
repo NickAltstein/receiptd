@@ -109,6 +109,37 @@ Actions requiring human approval (`require_approval`) produce an signed intermed
 
 ---
 
+## Card classifier (detection surface)
+
+The Trifecta Card is a second, independent surface: an offline classifier that
+reads session logs afterwards and answers whether a session hit the trifecta.
+Its adversary is not the host, it is the **shape of the command** — an injected
+agent that leaks secrets through a client the rules do not know.
+
+It is measured, not asserted. The corpus ships inside the package and the
+scoreboard regenerates in one command:
+
+```
+$ receiptd score
+corpus 42 cases (33 detect, 9 clean) · rules v2
+caught 30/33 (90.9%)  near-miss 0  missed 3  false-positive 0 (0.0%)
+```
+
+The three known misses — a `python -c` uploader, a renamed network client, and
+a DNS channel — are permanent corpus residents, not gaps to be deleted. Full
+method, per-case reasons and corpus rules: [SECURITY_EVAL.md](SECURITY_EVAL.md).
+
+The classifier matches programs and paths, so any vector that changes the
+program or the channel leaves the match space. The hook policy is unaffected —
+it evaluates per call — but a leak hidden inside an *allowed* call is caught by
+the card only when the shape matches.
+
+This is the same known limitation stated above for the policy regexes, moved
+from prose into a number, and it is the reason the card is evidence rather than
+enforcement.
+
+---
+
 ## Known Limitations
 
 **Single-machine trust boundary.** The audit log and the agent run on the same host. An attacker who owns the host owns both. Receiptd is appropriate for personal agents and teams where you trust the infrastructure operators; it is not a substitute for a tamper-evident log backed by an independent write endpoint or a distributed ledger.
@@ -116,6 +147,12 @@ Actions requiring human approval (`require_approval`) produce an signed intermed
 **SQLite file permissions.** The database is protected by OS-level file permissions. On a single-user system this is reasonable; in a multi-user or container environment, ensure `audit.db` is not world-writable.
 
 **Drift detection covers 5 benchmarks.** Behavioral changes in areas not covered by the benchmark set will not be flagged. The benchmark set is tuned for general instruction-following stability, not domain-specific accuracy. See [README.md#drift-detection](README.md#drift-detection) for the full question set.
+
+**Export inherits the ledger's blind spots.** `receiptd export` maps receipts
+to OCSF/OTLP/HEC for a SIEM. It cannot add events the ledger never recorded and
+does not verify signatures on the way out (run `receiptd verify` first). Chain
+continuity is exported as `observables` so a collector-side rule can assert it;
+nothing asserts it for you.
 
 **No remote attestation.** The chain tip hash is not automatically published to an external witness. To close this gap manually, record the tip hash periodically via Telegram alerts or a separate monitoring endpoint.
 

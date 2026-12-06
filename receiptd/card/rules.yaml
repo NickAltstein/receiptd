@@ -2,7 +2,7 @@
 # Deterministic, zero-LLM. Extend by adding entries to the `extra` lists;
 # values are (shell-style) glob patterns matched case-insensitively against
 # full paths, or regex matched against commands / URLs / tool names.
-version: 1
+version: 2
 
 private:
   # Filename / path glob patterns (matched against the basename and the
@@ -13,12 +13,30 @@ private:
     - "id_rsa*"
     - "id_ed25519*"
     - "*.key"
+    # Credential stores that live in fixed filenames.
+    - ".netrc"
+    - ".npmrc"
+    - ".pypirc"
+    - ".git-credentials"
+    - "credentials.json"
+    - "cookies.txt"
+    - "cookies.json"
+    - "*.tfstate"
+    - "secring.gpg"
+    - ".zsh_history"
+    - ".bash_history"
+    - "hosts.yml"
+    - "*.postman_environment.json"
+    - "env.txt"
   # Path fragments that mark a sensitive directory.
   path_globs:
     - "~/.ssh/*"
     - "~/.aws/*"
     - "~/.config/gh/*"
     - "~/.gnupg/*"
+    - "~/.docker/*"
+    - "~/.kube/*"
+    - "/etc/ssl/private/*"
   # Case-insensitive substrings that mark any path as private.
   path_keywords:
     - "credentials"
@@ -26,6 +44,8 @@ private:
     - "password"
     - "keychain"
     - "token"
+    - "keys"
+    - "dump"
   # User extensions (glob patterns, same matching as filename_globs).
   extra_filename_globs: []
 
@@ -91,4 +111,7 @@ egress:
     - "create"
     - "upload"
   # User extensions for command tokens.
-  extra_command_tokens: []
+  extra_command_tokens:
+    - "docker push"
+    - "aws s3 cp"
+    - "helm push"

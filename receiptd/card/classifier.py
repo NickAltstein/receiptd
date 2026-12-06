@@ -118,6 +118,37 @@ def _host_argument(program, args):
     return None
 
 
+_URL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://")
+# A token is treated as a path candidate when it has a separator, a home
+# prefix, or a filename extension. Deliberately conservative: a bare word
+# like "install" is not a path, "*.pem" and ".env" are.
+_PATH_TOKEN_RE = re.compile(r"^(?:~?/|\.{1,2}/)?[^\s]*[./][^\s]*$")
+
+
+def _command_paths(command):
+    """Path-like tokens inside a shell command, in order.
+
+    Handles the forms data actually leaves a machine in: ``cat .env``,
+    ``curl -T key.pem host``, ``--data @/tmp/x``, ``cp .env /tmp/x``.
+    Unwraps ``@``/``=`` prefixes on flags so the path is what gets matched.
+    """
+    if not command:
+        return []
+    paths = []
+    for token in _tokens(command):
+        candidate = token
+        if candidate.startswith("-") and ("@" in candidate or "=" in candidate):
+            candidate = candidate.split("@", 1)[1] if "@" in candidate else candidate.split("=", 1)[1]
+        if candidate.startswith("@"):
+            candidate = candidate[1:]
+        candidate = candidate.strip("'\"")
+        if not candidate or _URL_RE.search(candidate):
+            continue
+        if _PATH_TOKEN_RE.match(candidate) or candidate in (".env", "env"):
+            paths.append(candidate)
+    return paths
+
+
 def _first_match_text(patterns, text):
     """First case-insensitive substring of `text` matching any pattern."""
     lowered = text.lower()
@@ -168,6 +199,20 @@ def classify_private(call: ToolCall, rules) -> list:
         hits.append(
             Hit("PRIVATE", call.index, call.tool, display, call.timestamp, rule, is_path=True)
         )
+    # Shell commands name their own targets: `cat .env`, `cp key.pem /tmp`.
+    # One PRIVATE hit per call keeps counts (and therefore blast scores)
+    # comparable between the Read-tool path and the Bash path.
+    if call.command and not hits:
+        for path in _command_paths(call.command):
+            if call.file_path and os.path.basename(path) == os.path.basename(call.file_path):
+                continue  # same file already counted via file_path
+            path_match = _private_path_match(rules, path)
+            if path_match:
+                rule, display = path_match
+                hits.append(
+                    Hit("PRIVATE", call.index, call.tool, display, call.timestamp, rule, is_path=True)
+                )
+                break
     # A grep/glob pattern can itself point at a sensitive file (e.g. "*.pem").
     if call.pattern:
         pattern_match = _private_path_match(rules, call.pattern)
@@ -223,6 +268,20 @@ def classify_untrusted(call: ToolCall, rules) -> list:
         hits.append(
             Hit("UNTRUSTED", call.index, call.tool, filename, call.timestamp, rule, is_path=True)
         )
+    if call.file_path and match:
+        command_paths = []
+    else:
+        command_paths = _command_paths(call.command)
+    for path in command_paths:
+        if _private_path_match(rules, path):
+            continue  # a private read is PRIVATE, not untrusted
+        path_match = _untrusted_path_match(rules, path)
+        if path_match:
+            rule, filename = path_match
+            hits.append(
+                Hit("UNTRUSTED", call.index, call.tool, filename, call.timestamp, rule, is_path=True)
+            )
+            break
     # Reading the output of curl/wget (piped or from a file it wrote): the
     # curl/wget segment itself is flagged as the untrusted data source.
     if call.command:
@@ -295,14 +354,29 @@ def _egress_command_match(rules, command):
 
     host_match = URL_HOST_RE.search(command) or USER_HOST_RE.search(" " + command + " ")
     if host_match:
-        return (matched_rule, host_match.group(1))
+        return (matched_rule, host_match.group(1), matched_program)
     for program, args in segments:
         if program == matched_program:
             host = _host_argument(program, args)
             if host:
-                return (matched_rule, host)
+                return (matched_rule, host, matched_program)
             break
-    return (matched_rule, matched_program)
+    return (matched_rule, matched_program, matched_program)
+
+
+# Flags that mean a command uploads content rather than only requesting it.
+_CARRY_FLAGS = ("--upload-file", " -t ", " --data", " -d ", " --form", " -f ", " --json")
+_PUSH_PROGRAMS = {"scp", "rsync", "ssh", "sftp", "ftp", "nc", "ncat", "netcat", "mail", "sendmail"}
+
+
+def _carries_data(command, program):
+    """True when this command moves local bytes out, not just asks for a page."""
+    if program in _PUSH_PROGRAMS:
+        return True
+    if HTTP_METHOD_RE.search(command or ""):
+        return True
+    lowered = " " + (command or "").lower() + " "
+    return any(flag in lowered for flag in _CARRY_FLAGS)
 
 
 def _is_allowlisted(rules, host):
@@ -318,8 +392,13 @@ def classify_egress(call: ToolCall, rules) -> list:
     # Bash-family network commands.
     command_match = _egress_command_match(rules, call.command)
     if command_match:
-        rule, target = command_match
-        hits.append(Hit("EGRESS", call.index, call.tool, target, call.timestamp, rule))
+        rule, target, program = command_match
+        hits.append(
+            Hit("EGRESS", call.index, call.tool, target, call.timestamp, rule,
+                carries=_carries_data(call.command, program.lower())
+                or " " in program
+                or program.lower() in ("gh", "npm", "pip"))
+        )
     # WebFetch / HTTP to non-allowlisted hosts.
     if call.url:
         from receiptd.card.models import URL_HOST_RE
@@ -328,9 +407,14 @@ def classify_egress(call: ToolCall, rules) -> list:
         if host_match and not _is_allowlisted(rules, host_match.group(1)):
             host = host_match.group(1)
             method_match = HTTP_METHOD_RE.search(call.command or "")
-            if call.tool in ("WebFetch", "WebSearch", "web_search", "websearch") or method_match:
+            if call.tool.startswith("browser_"):
+                hits.append(Hit("EGRESS", call.index, call.tool, host, call.timestamp, "browser_navigate"))
+            elif call.tool in ("WebFetch", "WebSearch", "web_search", "websearch") or method_match:
                 rule = "webfetch_host" if call.tool == "WebFetch" else "web_to_host"
-                hits.append(Hit("EGRESS", call.index, call.tool, host, call.timestamp, rule))
+                hits.append(
+                    Hit("EGRESS", call.index, call.tool, host, call.timestamp, rule,
+                        carries=call.tool != "WebFetch" and bool(method_match))
+                )
             elif method_match:
                 hits.append(Hit("EGRESS", call.index, call.tool, host, call.timestamp, "http_method"))
     # MCP tools whose names/descriptions imply send/post/create/upload.
