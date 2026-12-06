@@ -1,15 +1,15 @@
 # Receiptd, in one page
 
 **A fail-closed gate for AI agent tool calls, with Ed25519-signed receipts you can check offline.**
-Deterministic policy outside the model runtime: `PreToolUse` denies a bad call before it executes, `Stop` refuses "done" while tests fail, every action leaves a hash-chained receipt that a third party can verify without trusting the host.
+Deterministic policy outside the model runtime: `PreToolUse` denies a bad hooked call before it executes, `Stop` refuses "done" while tests fail, and recorded calls leave a hash-chained receipt a third party can verify with the public key.
 
 ## Numbers
 
 | | |
 |---|---|
-| **0.02 ms** in-process decision, ~78 ms full cold hook | Signing and policy evaluation are local; no model call on the blocked path |
+| **0.02 ms** policy evaluation; 99.8 ms cold deny (v1.2 Apple M4 medians) | The full in-process path measured 0.037 ms; [benchmark data](../benchmarks/results.json) |
 | **90.9%** caught, **0.0%** false positive | Card classifier against 42 published exfil vectors, 3 named misses kept in the corpus |
-| **887** tests, 0 exits other than 0 or 2 | Every failure path is a deny, including a 5s watchdog |
+| **887** tests, gate exits 0 or 2 | Parsed calls receive a receipt; empty stdin exits 2 without one |
 
 ## Read these four
 

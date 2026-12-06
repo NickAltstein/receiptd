@@ -72,22 +72,24 @@ what the decision costs. Costs are stated so a reviewer can push on them.
 **Over:** an HTTP proxy or a wrapper shell that every tool call must route through.
 **Why:** the proxy only governs traffic that uses it; the hook is fired by the
 runtime itself, so coverage is exactly the tool set the runtime hooks, with no
-per-tool integration and no network hop. In-process evaluation is 0.02ms.
+per-tool integration and no network hop. In the recorded v1.2 Apple M4 benchmark,
+policy evaluation was 0.02 ms median and the full in-process path was 0.037 ms.
 **Cost:** coverage stops at the hook surface (`WebFetch`, direct subprocesses
 and non-Claude-Code runtimes are outside it — stated in the threat model), the
-cold path pays interpreter startup (~78ms), and the gate must exist on the
+cold deny path measured 99.8 ms median in that benchmark, and the gate must exist on the
 machine to be enforced at all.
 
 ### D2 — Exit code 2 as the block signal
 
 **Chosen:** `exit 2`.
 **Over:** exit 1, a JSON verdict on stdout, a marker file.
-**Why:** it is the only signal Claude Code honours for `PreToolUse`. Anything
-else is advisory and an advisory deny executes the call.
-**Cost:** exit 2 cannot be distinguished from a crash, so `hook_exit.py` exists
-to make crashes visible in the ledger as deny receipts; and a process that never
-starts cannot exit at all, which is why `receiptd init` writes `|| exit 2` and
-probes the interpreter before reporting success.
+**Why:** it is the hard-block signal this command hook uses; Claude Code also
+supports a structured JSON `permissionDecision: "deny"` on exit 0. Exit 2 lets
+the shell wrapper preserve a block when the Python process returns a failure.
+**Cost:** exit 2 cannot by itself distinguish a policy deny from a crash, so `hook_exit.py` exists
+to make crashes visible in the ledger as deny receipts. A hook that is not
+installed or matched never runs; `receiptd init` writes `|| exit 2`, configures
+`onFailure: block`, and probes the interpreter before reporting success.
 
 ### D3 — Ed25519 over HMAC
 
@@ -104,11 +106,10 @@ with worse distribution.
 
 **Chosen:** one canonical-JSON object per line, `O_APPEND`-style writes under
 `flock`.
-**Over:** the SQLite audit table the project started with (still present for the
-`birkin` shim).
-**Why:** the chain is the guarantee, and a text file cannot silently reorder
-rows, is diffable, is copyable to another host, and needs no schema migration to
-read ten years from now.
+**Over:** the earlier SQLite audit-table design. The `birkin` package is now a
+compatibility shim to Receiptd, not a second SQLite ledger.
+**Why:** a signed hash chain detects changed or reordered rows; JSONL is
+diffable, copyable to another host, and needs no schema migration to read later.
 **Cost:** no queries and no indices; `verify` is a full scan; the ledger grows
 without bound until the operator rotates it.
 
@@ -140,8 +141,8 @@ and on the gate side with the versioned attack manifests under `eval/`.
 **Chosen:** 5s default deadline (`RECEIPTD_HOOK_DEADLINE_MS`, clamped 100ms–30s),
 watchdog denies and exits 2.
 **Over:** letting the hook run as long as it needs.
-**Why:** Claude Code lets the call through when a hook times out, so an
-unbounded hook is an open gate under load.
+**Why:** the gate records a denial and exits 2 within its own deadline, rather
+than depending solely on Claude Code's outer timeout and `onFailure: block`.
 **Cost:** a legitimately slow evaluation is denied rather than delayed, and the
 deadline receipt is unsigned because key loading may be the thing that hung.
 
