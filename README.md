@@ -144,6 +144,8 @@ Only `receiptd/` and `birkin/` ship to PyPI (`[tool.setuptools.packages.find]` i
 - [Receipt format](docs/receipt-format.md) and [threat model](THREAT_MODEL.md).
 - [SIEM export](docs/SIEM_EXPORT.md): OCSF 6003, OTLP spans or a Splunk HEC envelope from any ledger, with collector-side chain rules.
 - [Detection evaluation](SECURITY_EVAL.md): the bypass corpus, its method, and its measured numbers.
+- [Architecture](ARCHITECTURE.md): module map, failure paths, and the decision log with what each choice costs.
+- [One page](docs/HIRING_BRIEF.md): the numbers, the four documents worth reading, and what it does not do.
 - [Changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
 ## License

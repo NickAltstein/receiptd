@@ -139,6 +139,8 @@ Without `--demo` or `--session`, `receiptd card` analyzes your most recent real 
 
 ## Core Architecture
 
+Sequence view only. The module map, failure paths, and the decision log with stated costs are in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 ```mermaid
 sequenceDiagram
     autonumber
