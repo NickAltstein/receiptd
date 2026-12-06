@@ -57,6 +57,15 @@ app = typer.Typer(
 cli = app
 
 
+@app.callback(invoke_without_command=True)
+def main(version_flag: bool = typer.Option(False, "--version", is_eager=True,
+                                           help="Print the Receiptd version and exit.")) -> None:
+    """Global CLI options shared by both console entry points."""
+    if version_flag:
+        typer.echo(f"receiptd {__version__}")
+        raise typer.Exit()
+
+
 # ---------------------------------------------------------------------------
 # Cryptographic & Canonicalization Helpers (canonical JSON, sorted keys)
 # ---------------------------------------------------------------------------

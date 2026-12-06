@@ -12,6 +12,14 @@ from receiptd.cli import app
 runner = CliRunner()
 
 
+def test_global_version_reports_package_version():
+    from receiptd import __version__
+
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == f"receiptd {__version__}"
+
+
 def test_score_runs_and_reports_numbers():
     result = runner.invoke(app, ["score"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
