@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.1] - 2026-12-15 (Published on PyPI)
+
+### Fixed
+- **PyPI README alignment:** Re-published the updated `README.md` reflecting `1.4.x` (`receiptd score`, `receiptd export`, Option A latency decision record) as published truth, plus the `ops/` root directory reorganization (`6f31eab`).
+
 ## [1.4.0] - 2026-12-15 (Published on PyPI)
 
 ### Added
