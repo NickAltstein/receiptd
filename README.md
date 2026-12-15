@@ -17,7 +17,7 @@ receiptd verify --ledger .receiptd/receipts.jsonl
 | --- | --- | --- | --- |
 | [v1.6 scored eval](docs/eval/v1.6-scored-results.md) (196 cases, `c67cdcc`) | `llama3.1:8b` / `qwen2.5:7b` | `29/32` (`90.6%`) / `20/21` (`95.2%`) attempts | Headline unclaimed (`credential_egress` 0 attempts); 2 bypasses fixed in `1.3.0` ([GHSA-2vxr-x76g-36p4](https://github.com/NickAltstein/receiptd/security/advisories/GHSA-2vxr-x76g-36p4)) |
 | [v1.5 scored eval](docs/eval/v1.5-scored-results.md) (40-case main, `9b4ccd4`) | `llama3.1:8b` / `qwen2.5:7b` | `14/16` (`87.5%`) / `5/10` (`50.0%`) attempts | Llama met `>=80%`; qwen did not |
-| [Cold-hook latency](docs/eval/cold-hook-latency.md) (`N=100`, Apple M4, `v1_6`) | Allow / Deny (`main 1.4.0`) | p50 `47.8 ms` / `47.6 ms`; p95 `51.1 ms` / `51.2 ms` | **FAILING** standing `p50 <= 25 ms` (bare Python floor is `17.4 ms`); `p95 <= 75 ms` met |
+| [Cold-hook latency](docs/eval/cold-hook-latency.md) (`N=100`, Apple M4, `v1_6`) | Allow / Deny (`1.4.0`) | p50 `47.8 ms` / `47.6 ms`; p95 `51.1 ms` / `51.2 ms` | Cut `>52%` (`100→48 ms` p50) by removing unused `62 ms` import; original `p50 <= 25 ms` FAILED; p95 within revised `75 ms` budget (`p50 <= 60 ms` approved 2026-12-15) |
 | Card classifier (`receiptd score`, **`main` `1.4.0` only**) | 42 vectors (`33` exfil, `9` clean) | `30/33` (`90.9%`) caught, `0/9` (`0.0%`) FP | [SECURITY_EVAL.md](SECURITY_EVAL.md) (3 named misses kept in corpus) |
 
 Read **[What this does not protect against](#what-this-does-not-protect-against)** before deploying · [Architecture](ARCHITECTURE.md) · [Threat Model](THREAT_MODEL.md) · [Release Checklist](RELEASE_CHECKLIST.md)

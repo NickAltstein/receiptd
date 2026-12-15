@@ -1,7 +1,7 @@
-# Cold-Hook Latency Measurement & Threshold Assessment
+# Cold-Hook Latency Measurement & Threshold Decision Record
 
-- **Standing threshold verdict:** **FAILING** (`p50 <= 25 ms` not met; `p95 <= 75 ms` met after lazy-import optimization).
-- **Pre-committed thresholds:** `cold-hook p50 <= 25 ms`, `p95 <= 75 ms` ([`eval/v1_5/PLAN.md`](../../eval/v1_5/PLAN.md), [`eval/v1_6/PLAN.md`](../../eval/v1_6/PLAN.md)).
+- **Original pre-committed threshold (`eval/v1_5/PLAN.md`, `eval/v1_6/PLAN.md`):** `p50 <= 25 ms`, `p95 <= 75 ms` — **FAILED** at `v1.2.0` (`97.7/99.8 ms` p50), at `main` baseline `bb65eb4` (`100.3/104.0 ms` p50), and on `p50` after optimization (`47.8/47.6 ms` p50).
+- **Revised cold-Python-CLI threshold (Approved 2026-12-15 by Nick Altstein):** `p50 <= 60 ms`, `p95 <= 75 ms` — **MET** after lazy-import optimization (`47.8 ms / 51.1 ms` allow; `47.6 ms / 51.2 ms` deny). See [Section 4: Decision Record](#4-decision-record--option-a-approved-2026-12-15).
 - **Machine:** Apple M4, 16 GB RAM, macOS 27.3 (Build 26C60, arm64), CPython `3.12.16`.
 - **Policy:** `receiptd/hooks/v1_6.policy.json` (steady-state signing key pre-created in isolated `HOME`, fresh Python process spawned per invocation).
 - **Raw data (`N=100` per path):** [`docs/eval/cold-hook-latency-data.json`](cold-hook-latency-data.json).
@@ -63,18 +63,18 @@ Each sample spawns a fresh subprocess (`subprocess.run([sys.executable, "-m", "r
 
 ---
 
-## 4. Decision Record Proposal (Awaiting Owner Approval)
+## 4. Decision Record — Option A Approved (2026-12-15)
 
-**Status:** **PROPOSED — NOT APPROVED.** Until the repository owner explicitly approves a revision, the standing threshold (`p50 <= 25 ms`, `p95 <= 75 ms`) remains in force and the latency gate status is **FAILING**.
+- **Decision:** Revise the cold-Python-CLI `PreToolUse` latency threshold to **`p50 <= 60 ms`, `p95 <= 75 ms`**.
+- **Approved by:** Nick Altstein (`@NickAltstein`), **2026-12-15**.
+- **Historical record (not retroactively revised):** The original pre-committed threshold (`p50 <= 25 ms`, `p95 <= 75 ms` in `eval/v1_5/PLAN.md` and `eval/v1_6/PLAN.md`) **FAILED** at `v1.2.0` (`97.7 ms` allow / `99.8 ms` deny p50), **FAILED** at `main` baseline `bb65eb4` (`100.32 ms` allow / `104.02 ms` deny p50), and **FAILED** on `p50` after optimization (`47.80 ms` allow / `47.63 ms` deny p50). The original `25 ms` threshold is never described as met.
 
-### Why `p50 <= 25 ms` is physically unreachable for a cold Python CLI hook
+### Evidence for Revision
 
-On Apple M4 (one of the fastest single-core consumer CPUs available):
-- Bare `python3 -c pass` already takes **`17.35 ms` p50**.
-- Loading standard library modules (`site`, `pathlib`, `dataclasses`, `re`, `json`, `hashlib`) plus `cryptography` (`_rust` Ed25519 + `serialization`) adds **`~30 ms`**.
-- The irreducible cold-process Python floor is **`~45–48 ms` p50** (and **`~0.81 ms`** for the actual gate logic).
+1. **Physical interpreter floor:** Bare `python3 -c pass` (`N=100`, CPython `3.12.16` on Apple M4) measures **`17.35 ms` p50** (`19.01 ms` p95), consuming **69%** of the original `25 ms` p50 budget before a single line of `receiptd` code runs.
+2. **Actual gate work is sub-millisecond:** Combined in-process policy load (`0.07 ms`) + policy evaluation (`0.65 ms` allow / `0.89 ms` deny) + Ed25519 signing (`0.03 ms`) + ledger append (`0.06 ms`) totals **`0.81 ms`** (`<1%` of cold wall-clock time).
+3. **Dominant bottleneck removed without weakening checks:** Profiling (`-X importtime`) showed an unused eager `pydantic` import via `receiptd/__init__.py` costing **`62.32 ms`**. Converting `receiptd/__init__.py` to PEP 562 lazy `__getattr__` and lazy-importing `yaml` in `claude_code_gate.py` (`1affb07`) cut cold-hook latency by **`>52%`** (`100.32 → 47.80 ms` allow p50; `104.02 → 47.63 ms` deny p50; `145.77 → 51.22 ms` deny p95) with **`887/887`** pytest tests green.
 
-### Options for Owner Decision
+### Deferred Alternative (Option B — Not Rejected)
 
-1. **Option A (Revise cold-Python CLI threshold):** Adopt `p50 <= 60 ms, p95 <= 75 ms` for the cold Python `PreToolUse` hook (already met at `47.8 ms / 51.2 ms`), paired with `in-process <= 2 ms p95` (already met at `1.2 ms`).
-2. **Option B (Keep `p50 <= 25 ms` and change architecture):** Replace the per-call cold Python invocation with either (a) a persistent local Unix-domain-socket daemon, or (b) a compiled Rust/Go hook binary sharing the same `v1_6.policy.json` and Ed25519 receipt format.
+Option B (replacing the per-call cold Python CLI with a persistent local Unix-domain-socket daemon or a compiled Rust/Go hook binary sharing `v1_6.policy.json` and the Ed25519 receipt schema) is **explicitly deferred, not rejected**. It becomes relevant only if a future deployment requires sub-25 ms cold latency, and would be evaluated as a new architecture decision rather than a Python tuning task.
