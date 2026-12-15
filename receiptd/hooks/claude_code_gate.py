@@ -19,8 +19,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-import yaml
-
 from .session_controls import SessionScope, key_login_denied, load_scope, scope_rules, supply_chain_match
 
 from .shell_analysis import MAX_TEXT, matches_persistence, matches_remote_shell, matches_remote_shell_write, matches_script_write, matches_self_protection, matches_sensitive_bash_read
@@ -302,6 +300,8 @@ def _workflow_keys(text: str, pattern: re.Pattern[str]) -> list[str]:
 
 def _workflow_values(text: str, pattern: re.Pattern[str]) -> dict:
     """Compare parsed protected values at their YAML locations."""
+    import yaml
+
     root = yaml.compose(text, Loader=yaml.BaseLoader)
     values = []
 
@@ -342,6 +342,7 @@ def _matches_workflow_edit(tool_name: str, tool_input: dict, pattern: re.Pattern
         if not isinstance(content, str):
             return True
         try:
+            import yaml
             previous = Path(path).expanduser().read_text(encoding="utf-8")
             return _workflow_values(previous, pattern) != _workflow_values(content, pattern)
         except (OSError, ValueError, RuntimeError, yaml.YAMLError):
