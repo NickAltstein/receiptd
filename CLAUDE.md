@@ -48,7 +48,7 @@ pytest -q -rs
 
 * `~/.receiptd/` (private key, state, ledgers): never read the private key into output, logs, or commits.
 * `LICENSE`, `THREAT_MODEL.md` threat definitions, `policies/` defaults.
-* `migrations/`, `systemd/`, `nginx/`, `deploy.sh`, `install*.sh` (deployment surface).
+* `ops/` (`migrations/`, `systemd/`, `nginx/`, `deploy.sh`, `install*.sh`, `hitl-proxy/` — deployment surface) and `health/` (kept at root for retired `eval/v1_6/PINS.json`).
 * Removing or renaming the `birkin` alias.
 * Anything under `bench/mcpvenom/` that would vendor, modify, or import mcpvenom code (license forbids it).
 * `birkin/` is a compatibility shim only; never add code there, edit `receiptd/`.

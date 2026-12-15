@@ -140,10 +140,10 @@ Only `receiptd/` and `birkin/` ship to PyPI (`[tool.setuptools.packages.find]` i
   - `policies/` (example policies);
   - `adapters/`;
   - `tools/` and `packages/` (standalone verifiers).
-- **Self-hosting kit:** files that run a gate deployment on a server and are not part of the package:
-  - `deploy.sh`, `install*.sh`, `docker-compose.yml`, `nginx/`, `systemd/`, `migrations/`;
-  - `hitl-proxy/` (a human-approval proxy), `health/` (a health endpoint), `skills/` (agent skills the deployment installs);
-  - the `*-check.sh` and `agent-*.sh` scripts, and `static/`.
+- **Self-hosting kit (`ops/` + `health/`):** files that run a gate deployment on a server and are not part of the PyPI package:
+  - `ops/deploy.sh`, `ops/install*.sh`, `ops/docker-compose.yml`, `ops/nginx/`, `ops/systemd/`, `ops/migrations/`;
+  - `ops/hitl-proxy/` (a human-approval proxy), `health/` (kept at root for retired `eval/v1_6/PINS.json`), `ops/skills/` (agent skills the deployment installs);
+  - `ops/*-check.sh`, `ops/agent-*.sh`, and `ops/static/`.
 
 ## More detail
 

@@ -1,7 +1,7 @@
 # Root-Directory Triage Proposal (DO NOT EXECUTE WITHOUT APPROVAL)
 
 **Repository:** `receiptd` (audited at `bb65eb4`)
-**Status:** Proposal only — no files moved.
+**Status:** `ops/` triage executed on 2026-12-15 after `receiptd==1.4.0` PyPI publish verification — 14 self-hosting items moved into `ops/`. `birkin/` and `health/` were intentionally kept at root (`birkin/` for setuptools packaging; `health/` because `tests/test_v1_6_pins.py` reads the retired frozen `eval/v1_6/PINS.json` which pins `health/health_endpoint.py`, and we refused to weaken the test or mutate the retired pin).
 
 ---
 

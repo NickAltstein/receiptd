@@ -69,7 +69,7 @@ services:
   #   curl http://localhost:9999/health | jq .
   health:
     build:
-      context: .
+      context: ..
       dockerfile: health/Dockerfile
     container_name: birkin-health
     restart: unless-stopped
