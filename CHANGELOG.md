@@ -1,8 +1,10 @@
 # Changelog
 
-## [1.4.0] - 2026-12-05
+## [1.4.0] - Unreleased (prepared on `main`)
 
 ### Added
+- **Cold-hook latency measurement & profiling (`docs/eval/cold-hook-latency.md`):** Measured `N=100` fresh-process invocations on Apple M4 (`v1_6` policy) plus bare Python startup floor (`17.35 ms` p50) and `-X importtime` profile. Status vs standing threshold (`p50 <= 25 ms, p95 <= 75 ms`) is explicitly reported as **FAILING** on `p50` (`47.8 ms` allow / `47.6 ms` deny) and passing on `p95` (`51.1 ms` / `51.2 ms`), with a decision record proposal awaiting owner approval.
+- **Lazy imports in `receiptd/__init__.py` (PEP 562 `__getattr__`) and `claude_code_gate.py` (`yaml`):** Eliminated unused `pydantic`/`models` eager import on the `PreToolUse` hook path, reducing cold-hook p50 by >52% (`100.3 ms` → `47.8 ms` allow; `104.0 ms` → `47.6 ms` deny) and p95 by >51% (`105.9 ms` → `51.1 ms` allow; `145.8 ms` → `51.2 ms` deny) with zero security checks weakened (`887` tests passing).
 - **Bypass corpus and `receiptd score`.** 42 labelled vectors (33 exfil, 9 benign lookalikes) ship inside the package; the command reports catch rate, near-misses, misses and false positives, writes JSON with `--out`, and fails CI with `--strict`. Measured baseline: 90.9% caught, 0.0% false positive, three named misses. Method and corpus rules in [SECURITY_EVAL.md](SECURITY_EVAL.md).
 - **`receiptd export`**: receipts to OCSF class 6003, OTLP/JSON spans, or a Splunk HEC envelope. Deterministic (pure function of the ledger), hashes only, malformed rows exported as `status_id: 0`. See [docs/SIEM_EXPORT.md](docs/SIEM_EXPORT.md).
 - CI job publishes the scoreboard artifact on every push; a coverage floor is asserted in the test suite.
