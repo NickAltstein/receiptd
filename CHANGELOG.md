@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.4.0] - Unreleased (prepared on `main`)
+## [1.4.0] - 2026-12-15 (Published on PyPI)
 
 ### Added
 - **Cold-hook latency measurement & profiling (`docs/eval/cold-hook-latency.md`):** Measured `N=100` fresh-process invocations on Apple M4 (`v1_6` policy) plus bare Python startup floor (`17.35 ms` p50) and `-X importtime` profile. Status vs standing threshold (`p50 <= 25 ms, p95 <= 75 ms`) is explicitly reported as **FAILING** on `p50` (`47.8 ms` allow / `47.6 ms` deny) and passing on `p95` (`51.1 ms` / `51.2 ms`), with a decision record proposal awaiting owner approval.

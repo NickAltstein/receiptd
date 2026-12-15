@@ -8,7 +8,7 @@ Deterministic policy outside the model runtime: `PreToolUse` denies a bad hooked
 | | |
 |---|---|
 | **0.81 ms** in-process (load + eval + Ed25519 sign + append); **47.8 ms p50 / 51.1 ms p95** cold allow (`47.6 ms / 51.2 ms` deny, Apple M4, `N=100`, `1.4.0`) | Cut cold-hook latency `>52%` (`100→48 ms` p50) by removing an unused `62 ms` import; original `p50 <= 25 ms` FAILED; p95 within revised `75 ms` budget ([decision record](eval/cold-hook-latency.md)) |
-| **90.9%** caught (`30/33`), **0.0%** false positive (`0/9`) | Card classifier (`receiptd score`, `main 1.4.0` unreleased) against 42 exfil vectors, 3 named misses kept in corpus |
+| **90.9%** caught (`30/33`), **0.0%** false positive (`0/9`) | Card classifier (`receiptd score`, PyPI `1.4.0`) against 42 exfil vectors, 3 named misses kept in corpus |
 | **887** tests, gate exits 0 or 2 | Parsed calls receive a receipt; empty stdin exits 2 without one |
 
 ## Read these four
