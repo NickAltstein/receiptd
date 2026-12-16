@@ -54,6 +54,6 @@ _pause
 
 _print "\n=== Done. One command proves your agent's history. ==="
 echo ""
-echo "GitHub: https://github.com/NickAiNYC/Birkin"
+echo "GitHub: https://github.com/NickAltstein/receiptd"
 echo "No tokens. No hype. Just provable safety."
 _pause $DELAY_LONG

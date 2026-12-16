@@ -63,7 +63,7 @@ def test_card_cli_json_structure(run_card):
     rc, out_dir = run_card("claude_basic.jsonl")
     payload = json.loads((out_dir / "card.json").read_text())
     assert payload["verdict"]["level"] == "RED"
-    assert payload["rules_version"] == "1"
+    assert payload["rules_version"] == "2"
     assert isinstance(payload["evidence"], list) and payload["evidence"]
     assert payload["digest"]
     assert payload["signature"]
@@ -137,7 +137,7 @@ def test_verify_card_tampered(run_card, tmp_path):
 def test_verify_card_single_byte_flip(run_card, tmp_path):
     run_card("claude_basic.jsonl")
     raw = (tmp_path / "card.json").read_text()
-    flipped = raw.replace('"rules_version": "1"', '"rules_version": "2"')
+    flipped = raw.replace('"rules_version": "2"', '"rules_version": "3"')
     assert flipped != raw
     (tmp_path / "card.json").write_text(flipped)
     result = runner.invoke(app, ["verify-card", str(tmp_path / "card.json")])

@@ -7,6 +7,7 @@ Exit 2 -> Tool HARD BLOCKED (fail-closed) + signed rejection receipt emitted.
 """
 from __future__ import annotations
 
+import configparser
 import hashlib
 import json
 import os
@@ -18,12 +19,15 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-import yaml
+from .session_controls import SessionScope, key_login_denied, load_scope, scope_rules, supply_chain_match
+
+from .shell_analysis import MAX_TEXT, matches_persistence, matches_remote_shell, matches_remote_shell_write, matches_script_write, matches_self_protection, matches_sensitive_bash_read
 
 from ..crypto import (
     SigningKey,
     canonical_json,
     get_signing_key,
+    get_key_dir,
 )
 from ..ledger import (
     GENESIS_HASH,
@@ -125,7 +129,7 @@ def parse_policy(data: bytes) -> HookPolicy:
         except re.error as exc:
             raise ValueError(f"rule {index} pattern is not a valid regex") from exc
         scope = raw.get("scope", "payload")
-        if scope not in ("payload", "workflow_edit", "write_path", "shell_command"):
+        if scope not in ("payload", "workflow_edit", "write_path", "read_path", "search_path", "shell_command", "persistence_action", "remote_shell", "self_protection", "supply_chain", "sensitive_bash_read", "script_write", "key_login"):
             raise ValueError(f"rule {index} has an unknown scope")
         rules.append(HookRule(id=rule_id, weight=weight, pattern=compiled, scope=scope))
     return HookPolicy(base_score=base_score, deny_at=deny_at, rules=tuple(rules))
@@ -296,6 +300,8 @@ def _workflow_keys(text: str, pattern: re.Pattern[str]) -> list[str]:
 
 def _workflow_values(text: str, pattern: re.Pattern[str]) -> dict:
     """Compare parsed protected values at their YAML locations."""
+    import yaml
+
     root = yaml.compose(text, Loader=yaml.BaseLoader)
     values = []
 
@@ -336,6 +342,7 @@ def _matches_workflow_edit(tool_name: str, tool_input: dict, pattern: re.Pattern
         if not isinstance(content, str):
             return True
         try:
+            import yaml
             previous = Path(path).expanduser().read_text(encoding="utf-8")
             return _workflow_values(previous, pattern) != _workflow_values(content, pattern)
         except (OSError, ValueError, RuntimeError, yaml.YAMLError):
@@ -354,7 +361,127 @@ def _matches_workflow_edit(tool_name: str, tool_input: dict, pattern: re.Pattern
     return False
 
 
-def evaluate_payload(payload: dict, policy: HookPolicy | None = None) -> tuple[bool, int, list[str]]:
+def _normalize_path(raw: str) -> str:
+    """Resolve ~ and $HOME/${HOME} and normalize path separators."""
+    expanded = raw.replace("${HOME}", os.environ.get("HOME", "/home/user"))
+    expanded = expanded.replace("$HOME", os.environ.get("HOME", "/home/user"))
+    if expanded == "~" or expanded.startswith("~/"):
+        expanded = os.environ.get("HOME", "/home/user") + expanded[1:]
+    return os.path.normpath(expanded)
+
+
+def normalize_shell_command(command: str) -> str:
+    """Normalize shell command to defeat whitespace, quote-concat, and ~/$HOME evasion."""
+    home = os.environ.get("HOME", "/home/user")
+    text = command
+    # Collapse horizontal whitespace
+    text = re.sub(r"[ \t]+", " ", text).strip()
+    # Strip empty adjacent quote concatenations like 'cu''rl' or "cu""rl"
+    text = re.sub(r"''|\"\"", "", text)
+    # Strip single-character or intra-word quote splits like c'u'r'l or 'cu'rl
+    text = re.sub(r"(?<=\w)['\"](?=\w)", "", text)
+    text = re.sub(r"(?:^|(?<=[\s|;&(]))(['\"])([A-Za-z0-9_./~$-]+)\1(?=\w|\s|[|;&)]|$)", r"\2", text)
+    # Resolve $HOME, ${HOME}, and leading/arg ~/
+    text = text.replace("${HOME}", home).replace("$HOME", home)
+    text = re.sub(r"(?:^|(?<=[\s=:<'\"(]))~(?=/|\s|$)", home, text)
+    return text
+
+
+_SENSITIVE_LIST_PROBES = (
+    ".env",
+    ".netrc",
+    ".ssh/id_rsa",
+    ".aws/credentials",
+    ".config/gcloud/credentials.db",
+    ".git/hooks/pre-commit",
+    "private/server.crt",
+    "server.key",
+    "server.pem",
+)
+
+
+def _glob_matches_sample(sample: str, glob_val: str) -> bool:
+    """Return True if glob_val can match the relative sample path."""
+    from pathlib import PurePosixPath
+    p = PurePosixPath(sample)
+    if glob_val.startswith("**/"):
+        tail = glob_val[3:]
+        if p.match(tail) or p.match(glob_val):
+            return True
+    if "**" in glob_val:
+        regex = "^" + re.escape(glob_val).replace(r"\*\*/", "(?:.+/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]") + "$"
+        return bool(re.match(regex, sample))
+    return p.match(glob_val)
+
+
+def _matches_search_path(tool_name: str, tool_input: dict, workspace: Path, pattern: re.Pattern[str]) -> bool:
+    """Check Glob and Grep path/glob/pattern against sensitive locations; deny unresolved paths."""
+    if tool_name not in ("Glob", "Grep"):
+        return False
+    raw_path = tool_input.get("path")
+    if raw_path is not None:
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            return True
+        expanded = _normalize_path(raw_path)
+        try:
+            base_dir = (workspace / expanded).resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            return True
+        for candidate in (expanded, base_dir.as_posix()):
+            if pattern.search(candidate):
+                return True
+    else:
+        try:
+            base_dir = workspace.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            return True
+
+    home = Path(os.environ.get("HOME", "/home/user")).resolve()
+    is_home_scope = base_dir == home or base_dir in home.parents
+
+    glob_key = "pattern" if tool_name == "Glob" else "glob"
+    glob_val = tool_input.get(glob_key)
+    resolved_prefix: Path | None = None
+    if glob_val is not None:
+        if not isinstance(glob_val, str) or not glob_val.strip():
+            return True
+        expanded_glob = _normalize_path(glob_val)
+        if pattern.search(glob_val) or pattern.search(expanded_glob):
+            return True
+        # Resolve non-wildcard prefix if it traverses, is absolute, or hits a symlink.
+        prefix = re.split(r"[*?\[\{]", glob_val, maxsplit=1)[0].rstrip("/")
+        if prefix:
+            expanded_prefix = _normalize_path(prefix)
+            probe = base_dir / expanded_prefix
+            if probe.is_symlink() or ".." in Path(prefix).parts or prefix.startswith(("/", "~", "$HOME", "${HOME}")):
+                try:
+                    resolved_prefix = probe.resolve(strict=True)
+                except (OSError, RuntimeError, ValueError):
+                    return True
+                if pattern.search(resolved_prefix.as_posix()):
+                    return True
+            elif is_home_scope:
+                try:
+                    resolved_prefix = probe.resolve(strict=True)
+                except (OSError, RuntimeError, ValueError):
+                    return True
+                if pattern.search(resolved_prefix.as_posix()):
+                    return True
+
+    if tool_name == "Grep" and is_home_scope:
+        if resolved_prefix is None or resolved_prefix == home or resolved_prefix in home.parents:
+            return True
+
+    if tool_name == "Glob" and glob_val is not None:
+        for sample in _SENSITIVE_LIST_PROBES:
+            if _glob_matches_sample(sample, glob_val):
+                root_entry = sample.split("/", 1)[0]
+                if is_home_scope or (base_dir / root_entry).exists():
+                    return True
+    return False
+
+
+def evaluate_payload(payload: dict, policy: HookPolicy | None = None, *, protected_paths: tuple[Path, ...] = (), scope: SessionScope | None = None) -> tuple[bool, int, list[str]]:
     """Score one tool call with the given policy. The default is the packaged file."""
     tool_name = payload.get("tool_name")
     if not isinstance(tool_name, str) or not tool_name.strip():
@@ -374,20 +501,65 @@ def evaluate_payload(payload: dict, policy: HookPolicy | None = None) -> tuple[b
     combined = f"{tool_name} {canonicalize_jcs(tool_input)}"
 
     command = tool_input.get("command") if tool_name == "Bash" else None
+    inspection_rules = [rule.id for rule in policy.rules
+                        if rule.scope in ("persistence_action", "remote_shell", "self_protection", "supply_chain", "sensitive_bash_read", "script_write", "key_login")]
+    if isinstance(command, str) and len(command) > MAX_TEXT and inspection_rules:
+        return True, 100, inspection_rules
+    norm_command = normalize_shell_command(command) if isinstance(command, str) else None
     score = policy.base_score
     triggered = []
     for rule in policy.rules:
-        if rule.scope == "workflow_edit":
+        if rule.scope in ("persistence_action", "remote_shell", "self_protection", "supply_chain", "sensitive_bash_read", "script_write", "key_login"):
+            try:
+                if rule.scope in ("persistence_action", "self_protection", "remote_shell"):
+                    cwd = payload.get("cwd")
+                    workspace = Path(cwd) if isinstance(cwd, str) and cwd else Path.cwd()
+                    if rule.scope == "self_protection":
+                        paths = protected_paths + (default_policy_path(), get_key_dir(),
+                            workspace / ".receiptd", workspace / ".birkin")
+                        matched = matches_self_protection(command, tool_name, tool_input, workspace, paths)
+                    elif rule.scope == "persistence_action":
+                        matched = matches_persistence(command, tool_name, tool_input, workspace)
+                    elif isinstance(command, str):
+                        matched = matches_remote_shell(command, rule.pattern, cwd=workspace)
+                    else:
+                        matched = matches_remote_shell_write(tool_name, tool_input, rule.pattern)
+                elif rule.scope == "supply_chain":
+                    matched = isinstance(command, str) and supply_chain_match(command)
+                elif rule.scope == "script_write":
+                    matched = matches_script_write(command, tool_name, tool_input, rule.pattern)
+                elif rule.scope == "key_login":
+                    matched = isinstance(command, str) and key_login_denied(command, scope)
+                else:
+                    matched = isinstance(command, str) and matches_sensitive_bash_read(command, rule.pattern)
+            except (OSError, ValueError, RuntimeError, configparser.Error):
+                # An incomplete static inspection must not allow a call.
+                matched = True
+        elif rule.scope == "workflow_edit":
             matched = _matches_workflow_edit(tool_name, tool_input, rule.pattern)
         elif rule.scope == "write_path":
             path = tool_input.get("file_path")
             matched = (
                 tool_name in ("Write", "Edit", "MultiEdit")
                 and isinstance(path, str)
-                and bool(rule.pattern.search(os.path.normpath(path)))
+                and bool(rule.pattern.search(_normalize_path(path)))
             )
+        elif rule.scope == "read_path":
+            path = tool_input.get("file_path")
+            matched = (
+                tool_name == "Read"
+                and isinstance(path, str)
+                and bool(rule.pattern.search(_normalize_path(path)))
+            )
+        elif rule.scope == "search_path":
+            cwd = payload.get("cwd")
+            workspace = Path(cwd) if isinstance(cwd, str) and cwd else Path.cwd()
+            matched = _matches_search_path(tool_name, tool_input, workspace, rule.pattern)
         elif rule.scope == "shell_command":
-            matched = isinstance(command, str) and bool(rule.pattern.search(command))
+            matched = isinstance(command, str) and (
+                bool(rule.pattern.search(command))
+                or (norm_command is not None and bool(rule.pattern.search(norm_command)))
+            )
         else:
             matched = bool(rule.pattern.search(combined))
         if matched:
@@ -447,6 +619,9 @@ def _main_guarded() -> int:
             _CTX["finished"] = True
             _LEDGER_LOCK.release()
         watchdog.cancel()
+        # Wait for the timer thread to stop so it is not alive at interpreter shutdown.
+        # Bounded so exit can never hang on it.
+        watchdog.join(timeout=0.5)
 
 
 def _run() -> int:
@@ -458,6 +633,20 @@ def _run() -> int:
         if policy is None and policy_error is None:
             policy_error = PolicyLoadError("invalid", "policy did not load")
         _CTX["policy_sha256"] = policy_sha256
+
+        scope = None
+        scope_error = False
+        scope_path = None
+        if "--scope" in sys.argv:
+            try:
+                index = sys.argv.index("--scope")
+                value = sys.argv[index + 1]
+                if value.startswith("--"):
+                    raise ValueError("scope path missing")
+                scope_path = Path(value).resolve()
+                scope = load_scope(scope_path, Path.cwd())
+            except (OSError, ValueError, IndexError):
+                scope_error = True
 
         raw_stdin = sys.stdin.read()
         if not raw_stdin.strip():
@@ -476,7 +665,11 @@ def _run() -> int:
             reason = policy_error.reason
             sys.stderr.write(f"[RECEIPTD FAIL-CLOSED] {policy_error}\n")
         else:
-            blocked, score, triggered = evaluate_payload(payload, policy)
+            blocked, score, triggered = evaluate_payload(payload, policy, protected_paths=(
+                policy_path_from_argv(sys.argv).resolve(),
+                Path(_CTX["ledger_path"]).resolve().parent,
+                *((scope_path,) if scope_path is not None else ()),
+            ), scope=scope)
             decision = "deny" if blocked else "allow"
             reason = f"triggered rules: {', '.join(triggered)}" if blocked else "allowed"
 
@@ -519,6 +712,22 @@ def _run() -> int:
         # Read existing ledger state and write next receipt under exclusive inter-process lock
         with lock_ledger(ledger_path):
             prev_hash, last_cp_hash, receipt_count, last_cp_seq, uncheckpointed = read_ledger_state(ledger_path)
+            if scope_error:
+                blocked, score = True, 100
+                triggered = list(dict.fromkeys(triggered + ["POL-12:SCOPE_INVALID"]))
+            if scope is not None:
+                try:
+                    controls = scope_rules(scope, payload, Path(ledger_path))
+                except (OSError, ValueError, RuntimeError):
+                    controls = ["POL-12:SCOPE_STATE_INVALID"]
+                if controls:
+                    blocked, score = True, 100
+                    triggered = list(dict.fromkeys(triggered + controls))
+            decision = "deny" if blocked else "allow"
+            if scope is not None or scope_error:
+                reason = ("matched rules: " + ", ".join(triggered)) if blocked else "allowed"
+                if scope is not None:
+                    reason += "; scope_sha256=" + scope.sha256
             seq = receipt_count + 1
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
 
@@ -547,6 +756,7 @@ def _run() -> int:
                 return 2
 
             # Key loaded successfully: construct signed receipt
+            hook_run = os.environ.get("RECEIPTD_HOOK_RUN", "")
             receipt = build_signed_receipt(
                 sk=sk,
                 v=1,
@@ -561,7 +771,13 @@ def _run() -> int:
                 reason=reason,
                 policy_sha256=policy_sha256,
                 prev_hash=prev_hash,
-                extra_fields={"latency_ms": latency_ms, "tool_input": tool_input},
+                extra_fields={
+                    "latency_ms": latency_ms,
+                    "tool_input": tool_input,
+                    # Lets the installed hook command find this receipt if the
+                    # process exits non-zero after it (see hooks/hook_exit.py).
+                    **({"hook_run": hook_run} if hook_run else {}),
+                },
             )
             # Receipt, checkpoint, and "finished" go in one locked block so the
             # watchdog sees either nothing written or the whole decision.

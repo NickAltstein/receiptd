@@ -206,6 +206,6 @@ cat <<SVG
 <text class="bs" fill="${BANNER_STROKE}" x="340" y="312" text-anchor="middle">Overall: ${OVERALL} · Generated: ${GENERATED_AT}</text>
 
 <text class="ft" x="340" y="356" text-anchor="middle">Run: ./scripts/governance-check.sh</text>
-<text class="ft" x="340" y="374" text-anchor="middle">github.com/NickAiNYC/birkin</text>
+<text class="ft" x="340" y="374" text-anchor="middle">github.com/NickAltstein/receiptd</text>
 </svg>
 SVG

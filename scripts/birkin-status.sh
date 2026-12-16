@@ -69,7 +69,7 @@ fi
 if [[ "$GOV_STATUS" == "intact" ]]; then
     ok "Governance: ${BOLD}intact${NC}  (5/5 gates)"
 elif [[ "$GOV_STATUS" == "review_needed" ]]; then
-    warn "Governance: ${BOLD}review needed${NC}  — run ./governance-check.sh"
+    warn "Governance: ${BOLD}review needed${NC}  — run ./ops/governance-check.sh"
 else
     warn "Governance: ${BOLD}${GOV_STATUS}${NC}"
 fi
@@ -78,9 +78,9 @@ fi
 if [[ "$DRIFT_STATUS" == "PASS" ]]; then
     ok "Drift check: ${BOLD}PASS${NC}"
 elif [[ "$DRIFT_STATUS" == "UNKNOWN" ]]; then
-    warn "Drift check: ${BOLD}not yet run${NC}  — run ./drift-check.sh"
+    warn "Drift check: ${BOLD}not yet run${NC}  — run ./ops/drift-check.sh"
 else
-    fail "Drift check: ${BOLD}${DRIFT_STATUS}${NC}  — run ./drift-check.sh"
+    fail "Drift check: ${BOLD}${DRIFT_STATUS}${NC}  — run ./ops/drift-check.sh"
 fi
 
 sep
@@ -95,7 +95,7 @@ sep
 # Quick actions
 echo -e "  ${BOLD}iPhone PWA${NC}         $PWA_URL"
 echo -e "  ${BOLD}Governance${NC}         $HEALTH_URL/health"
-echo -e "  ${BOLD}Full check${NC}         ./governance-check.sh --verbose"
+echo -e "  ${BOLD}Full check${NC}         ./ops/governance-check.sh --verbose"
 echo -e "  ${BOLD}Tamper proof${NC}       ./tests/tamper-test.sh"
 echo -e "  ${BOLD}Logs${NC}               docker compose logs -f"
 echo ""

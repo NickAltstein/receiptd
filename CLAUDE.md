@@ -4,7 +4,7 @@ Always explore + plan before editing.
 
 ## What this repo is
 
-Receiptd is an MIT-licensed, fail-closed authorization gate for AI agent tool calls.
+Receiptd is an MIT-licensed, fail-closed authorization gate for hooked AI agent tool calls (`Bash`, `Write`, `Edit`, `MultiEdit`, `mcp__.*`).
 
 * `receiptd/hooks/claude_code_gate.py`: Claude Code PreToolUse hook. Reads JSON on stdin, applies policy plus a blast-radius score, exits 2 to block.
 * `receiptd/hooks/claude_code_stop_gate.py`: Stop hook. Blocks "done" until tests pass; honors `stop_hook_active` with a retry cap and a `gave_up` receipt.
@@ -48,7 +48,7 @@ pytest -q -rs
 
 * `~/.receiptd/` (private key, state, ledgers): never read the private key into output, logs, or commits.
 * `LICENSE`, `THREAT_MODEL.md` threat definitions, `policies/` defaults.
-* `migrations/`, `systemd/`, `nginx/`, `deploy.sh`, `install*.sh` (deployment surface).
+* `ops/` (`migrations/`, `systemd/`, `nginx/`, `deploy.sh`, `install*.sh`, `hitl-proxy/` — deployment surface) and `health/` (kept at root for retired `eval/v1_6/PINS.json`).
 * Removing or renaming the `birkin` alias.
 * Anything under `bench/mcpvenom/` that would vendor, modify, or import mcpvenom code (license forbids it).
 * `birkin/` is a compatibility shim only; never add code there, edit `receiptd/`.

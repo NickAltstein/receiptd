@@ -119,5 +119,5 @@
 
 <!-- Footer -->
 <text class="footer" x="340" y="356" text-anchor="middle">Run: ./scripts/governance-check.sh</text>
-<text class="footer" x="340" y="374" text-anchor="middle">github.com/NickAiNYC/birkin</text>
+<text class="footer" x="340" y="374" text-anchor="middle">github.com/NickAltstein/receiptd</text>
 </svg>

@@ -63,6 +63,9 @@ class Hit:
     timestamp: Optional[str]
     rule: str
     is_path: bool = False  # target is a path component (hashable under --redact-paths)
+    # False for request-only egress (a GET / a navigation): it proves the host
+    # was contacted, not that local data left. Ordering ignores those.
+    carries: bool = True
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,8 @@ class Report:
     ordered: bool = False
     rules_version: str = "0"
     redacted: bool = False
+    session_vector_counts: dict = field(default_factory=lambda: {c: 0 for c in CATEGORIES})
+    trifecta_sessions: int = 0
 
     def top_evidence(self, limit: int = 5) -> list:
         """Deterministic 'top' evidence: PRIVATE first, then UNTRUSTED, then
