@@ -1295,6 +1295,87 @@ def run(
     )
 
 
+@app.command(name="mcp-proxy")
+def mcp_proxy_cmd(
+    server: str = typer.Option(..., "--server", help="Logical MCP server name (used in mcp__<server>__<tool>)."),
+    ledger: Path = typer.Option(Path(".receiptd/receipts.jsonl"), "--ledger", help="Path to JSONL receipt ledger."),
+    policy: Optional[Path] = typer.Option(None, "--policy", help="Path to PreToolUse policy JSON."),
+    session_id: str = typer.Option("mcp-default", "--session-id", help="Session identifier recorded in receipts."),
+    command: list[str] = typer.Argument(..., help="Upstream MCP server command and arguments."),
+) -> None:
+    """Fail-closed MCP stdio proxy: intercepts tools/call frames and signs receipts."""
+    from .mcp_proxy import MCPPolicyGate, run_stdio_proxy
+
+    gate = MCPPolicyGate(
+        server_name=server,
+        ledger_path=ledger,
+        policy_path=policy,
+        session_id=session_id,
+    )
+    code = run_stdio_proxy(command, gate=gate)
+    raise typer.Exit(code=code)
+
+
+@app.command(name="witness")
+def witness_cmd(
+    ledger: Path = typer.Option(..., "--ledger", help="Path to JSONL receipt ledger."),
+    out: Optional[Path] = typer.Option(None, "--out", help="Write a signed out-of-band witness bundle to this JSON file."),
+    verify_file: Optional[Path] = typer.Option(None, "--verify", help="Verify an existing witness bundle JSON against --ledger."),
+    pubkey: Optional[str] = typer.Option(None, "--pubkey", help="Public key file path, inline PEM, or raw 32-byte Base64."),
+    key_dir: Optional[Path] = typer.Option(None, "--key-dir", help="Key directory override."),
+) -> None:
+    """Create or verify an out-of-band signed Merkle-root checkpoint witness."""
+    from .witness import create_witness, verify_witness
+
+    if verify_file is not None:
+        kd = key_dir or Path(os.environ.get("RECEIPTD_KEY_DIR", Path.home() / ".receiptd"))
+        explicit = pubkey or os.environ.get("RECEIPTD_PUBLIC_KEY")
+        pub_material: Optional[str] = None
+        if explicit is not None:
+            pub_material, err = _resolve_pubkey_material(explicit)
+            if err:
+                typer.echo(err, err=True)
+                raise typer.Exit(code=2)
+        else:
+            pub_file = kd / "receiptd_ed25519.pub.pem"
+            if pub_file.is_file():
+                pub_material = pub_file.read_text(encoding="utf-8").strip()
+        if not pub_material:
+            typer.echo("Error: No public key available to verify witness.", err=True)
+            raise typer.Exit(code=2)
+        try:
+            bundle = json.loads(verify_file.read_text(encoding="utf-8"))
+        except Exception as exc:
+            typer.echo(f"Error: Could not read witness file {verify_file}: {exc}", err=True)
+            raise typer.Exit(code=2)
+        ok, detail = verify_witness(bundle, ledger, public_key=pub_material)
+        typer.echo(detail)
+        raise typer.Exit(code=0 if ok else 2)
+
+    old_kd = os.environ.get("RECEIPTD_KEY_DIR")
+    if key_dir is not None:
+        os.environ["RECEIPTD_KEY_DIR"] = str(key_dir)
+    try:
+        sk = get_signing_key()
+        bundle = create_witness(ledger, sk)
+    except Exception as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2)
+    finally:
+        if key_dir is not None:
+            if old_kd is None:
+                os.environ.pop("RECEIPTD_KEY_DIR", None)
+            else:
+                os.environ["RECEIPTD_KEY_DIR"] = old_kd
+
+    rendered = json.dumps(bundle, indent=2) + "\n"
+    if out is not None:
+        out.write_text(rendered, encoding="utf-8")
+        typer.echo(f"wrote witness {out} (seq {bundle['from_seq']}..{bundle['to_seq']}, root {bundle['merkle_root'][:16]}...)")
+    else:
+        typer.echo(rendered, nl=False)
+
+
 def main(argv=None) -> int:
     """Entrypoint supporting programmatic and CLI invocations."""
     if argv is not None:

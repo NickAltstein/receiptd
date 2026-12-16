@@ -1,0 +1,19 @@
+[package]
+name = "receiptd-verify"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, standalone Ed25519 + SHA-256 hash-chain ledger verifier for receiptd"
+license = "MIT"
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+hex = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
