@@ -2,6 +2,8 @@
 
 [![Receiptd CI](https://github.com/NickAltstein/receiptd/actions/workflows/ci.yml/badge.svg)](https://github.com/NickAltstein/receiptd/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/receiptd?style=flat-square)](https://pypi.org/project/receiptd/) [![License: MIT](https://img.shields.io/badge/license-MIT-64748B?style=flat-square)](./LICENSE)
 
+> **Receiptd is the open-source receipt engine inside [Startd](https://startd.app).** Receiptd powers Startd's signed receipts; the canonical product surface is [startd.app](https://startd.app) (see [startd.app/receiptd](https://www.startd.app/receiptd)). AuditGPT is Startd's free audit wedge at [startd.app/audit](https://www.startd.app/audit). Receiptd remains fully usable standalone — install instructions, API reference, and technical docs below are unchanged.
+
 **A fail-closed Claude Code `PreToolUse` gate that blocks risky AI agent tool calls (exit 2) without a model call and writes Ed25519-signed, hash-chained receipts verified offline.**
 
 ```bash
@@ -119,9 +121,9 @@ Watch [the terminal recording](demos/clip.cast) or run [the clip locally](demos/
 
 The sandbox is a browser simulation of receiptd's `PreToolUse` policy gate, receipts, and one-byte tamper detection. It runs entirely in your browser: it does not run receiptd, call the hook, or execute any tool calls. It signs its simulated receipts with WebCrypto `Ed25519` where the browser supports it, and falls back to an HMAC that only the page can check.
 
-* **[Open the sandbox simulation → `sandbox.auditgpt.ai`](https://sandbox.auditgpt.ai)**
-* **[Exploit Deep-Link #1: Halted Production `DROP TABLE`](https://sandbox.auditgpt.ai/?scenario=prod-drop-table&step=1)** — A simulated `postgres.execute_sql` call, blocked fail-closed with a `90/100` blast-radius score.
-* **[Exploit Deep-Link #2: 1-Byte Ledger Tamper (`✗ TAMPER DETECTED`)](https://sandbox.auditgpt.ai/?scenario=poisoned-pr&step=2&tamper=1)** — Flipping one byte in the simulated tool log breaks the receipt signature and the SHA-256 Merkle root.
+* **[Open the sandbox simulation → `startd.app/lab`](https://www.startd.app/lab)**
+* **[Exploit Deep-Link #1: Halted Production `DROP TABLE`](https://www.startd.app/lab?scenario=prod-drop-table&step=1)** — A simulated `postgres.execute_sql` call, blocked fail-closed with a `90/100` blast-radius score.
+* **[Exploit Deep-Link #2: 1-Byte Ledger Tamper (`✗ TAMPER DETECTED`)](https://www.startd.app/lab?scenario=poisoned-pr&step=2&tamper=1)** — Flipping one byte in the simulated tool log breaks the receipt signature and the SHA-256 Merkle root.
 
 The simulation walks through a poisoned PR, a `.env` exfiltration call that the policy denies, and a one-byte ledger change that fails verification. To see the real hook and `receiptd verify` do this, use the [Quickstart](#quickstart-see-it-block-in-5-minutes).
 

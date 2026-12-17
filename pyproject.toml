@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "receiptd"
 version = "1.4.1"
-description = "A fail-closed gate for hooked AI agent tool calls, with Ed25519-signed receipts and offline hash-chain checking."
+description = "Receiptd is the open-source receipt engine inside Startd — a fail-closed gate for hooked AI agent tool calls, with Ed25519-signed receipts and offline hash-chain checking."
 readme = "README.md"
 authors = [
     { name = "Nick Altstein", email = "nickaltstein@gmail.com" }
@@ -33,7 +33,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/NickAltstein/receiptd"
+Homepage = "https://www.startd.app/receiptd"
 Repository = "https://github.com/NickAltstein/receiptd"
 Issues = "https://github.com/NickAltstein/receiptd/issues"
 Changelog = "https://github.com/NickAltstein/receiptd/blob/main/CHANGELOG.md"
